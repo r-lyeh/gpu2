@@ -1,0 +1,41 @@
+# made by library/world/north.c2
+
+# ---- rock: long low hills
+land -2100 1300
+relief 0.50
+box 200 60
+plain 100 100 120 90 20 5.0 2.6
+
+# ---- fire: the mountain, and hot water in the plain before it
+volcano 700 -900 620 210
+geyser 160 -420 160 16
+
+# ---- water: black pools in the peat
+pond -60 -120 120 9 peat
+pond -120 -60 90 6 peat
+pond -20 -200 90 7 peat
+pond 260 -140 120 10 peat
+pond -260 160 160 14 cyan
+
+# ---- plants: heather, bog and gorse in the place of woods and meadows
+moor 1
+
+# ---- people: they come last, and change what they find
+farm 160 120 80
+hamlet 100 100 7
+road farm far
+road farm hamlet
+fields 120 100 170 5
+jetty 100 100 200 5
+
+# ---- time: what the first people left, and nobody has cleared since
+fort 380 260 300
+tower -200 -300 200
+tower 420 -300 200
+light -1000 900 900
+abbey -300 -100 400
+hall 0 0 1600
+ruins 0 0 800 10
+castle -120 300 120
+croft -80 60 130
+stones 60 -160 170 13

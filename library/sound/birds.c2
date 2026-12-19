@@ -1,0 +1,37 @@
+// sound/birds: who sings in a temperate valley, each by the shape of its song: how high, how fast, what is repeated. A few takes of each, so that the same bird does not sing the same song twice.
+#import "core/dsp"
+void chaffinch(Clip *c) {                                       // a run downhill that ends in a flourish
+    u32 k = c.seed; float t = .05f, f = between(k, 1, 5600, 6200); int a = pick(k, 2, 4, 6), b = pick(k, 3, 4, 6);
+    for (int i : 0..a) { c.note(t, .075f, f, f * .80f, f * .62f, .35f + .08f * i, 0, 0, .08f); t += .135f - .006f * i; f *= .965f; }
+    f *= .86f; for (int i : 0..b) { c.note(t, .070f, f * 1.05f, f * .78f, f * .64f, .8f, 0, 0, .08f); t += .098f; f *= .975f; }
+    for (int i : 0..3) { c.note(t, .045f, f * .72f, f * .60f, f * .72f, .8f); t += .055f; }
+    c.note(t, .11f, f * .62f, f * 1.15f, f * 1.02f, .95f); c.note(t + .11f, .14f, f * 1.05f, f * .72f, f * .50f, .8f);
+}
+void great_tit(Clip *c) { u32 k = c.seed; float t = .05f, hi = between(k, 1, 5200, 6100), lo = hi * between(k, 2, .66f, .76f); for (int i : 0..pick(k, 3, 4, 7)) { c.note(t, .11f, hi * .98f, hi, hi * .97f, .75f, 0, 0, .06f); c.note(t + .15f, .14f, lo * 1.02f, lo, lo * .97f, .9f, 0, 0, .10f); t += .34f; } }
+void blackbird(Clip *c) {                                       // slow, low and round, like someone whistling at work; then a hurried squeak at the end
+    u32 k = c.seed; float t = .05f; int n = pick(k, 1, 4, 6);
+    for (int i : 0..n) { u32 q = key(k, 10 + (u32)i); float f = between(q, 1, 1650, 2550), g = f * between(q, 2, .80f, 1.28f), h = g * between(q, 3, .84f, 1.14f), l = between(q, 4, .13f, .34f); c.note(t, l, f, g, h, between(q, 5, .7f, 1), rnd(q, 6) < .3f ? 24.f : 0.f, .035f, .16f, .15f, .25f); t += l + between(q, 7, .01f, .07f); }
+    for (int i : 0..pick(k, 5, 4, 9)) { u32 q = key(k, 60 + (u32)i); float f = between(q, 1, 4200, 7400); c.note(t, between(q, 2, .025f, .06f), f, f * between(q, 3, .75f, 1.3f), f * between(q, 4, .8f, 1.2f), .20f); t += between(q, 5, .035f, .075f); }
+}
+void robin(Clip *c) { u32 k = c.seed; float t = .05f; for (int i : 0..pick(k, 1, 9, 16)) { u32 q = key(k, 10 + (u32)i); float f = i < 3 ? between(q, 1, 5800, 7600) : between(q, 1, 2700, 6800), l = between(q, 2, .035f, .19f); int rep = rnd(q, 3) < .35f ? pick(q, 4, 2, 4) : 1; for (int j : 0..rep) { c.note(t, rep > 1 ? .045f : l, f, f * between(q, 5, .72f, 1.25f), f * between(q, 6, .70f, 1.1f), between(q, 7, .35f, .85f), rnd(q, 8) < .25f ? 40.f : 0.f, .05f, .05f); t += (rep > 1 ? .058f : l) + between(q, 9, .005f, .05f); } } }
+void wren(Clip *c) {                                            // tiny and very loud: rattles, one after the other
+    u32 k = c.seed; float t = .05f; for (int p : 0..pick(k, 1, 5, 7)) { u32 q = key(k, 10 + (u32)p); float f = between(q, 1, 4300, 6600); bool rattle = p == 3 || p == 5; int n = rattle ? pick(q, 2, 14, 20) : pick(q, 2, 3, 6); float every = rattle ? .036f : between(q, 3, .075f, .12f); for (int i : 0..n) { c.note(t, every * .72f, f * 1.12f, f * .9f, f * (rattle ? .82f : 1.05f), .75f, 0, 0, .06f); t += every; } }
+}
+void chiffchaff(Clip *c) { u32 k = c.seed; float t = .05f; for (int i : 0..pick(k, 1, 8, 13)) { u32 q = key(k, 10 + (u32)i); float f = rnd(q, 1) < .5f ? 5000.f : 4100.f; c.note(t, .085f, f * 1.35f, f, f * .92f, .8f, 0, 0, .05f, .08f, .5f); t += between(q, 2, .24f, .29f); } }
+void cuckoo(Clip *c) { u32 k = c.seed; float t = .05f, f = between(k, 1, 640, 690); for (int i : 0..pick(k, 2, 3, 6)) { c.note(t, .17f, f * .97f, f * 1.01f, f * .97f, .85f, 0, 0, .05f, .2f, .4f); c.note(t + .34f, .30f, f * .80f, f * .79f, f * .77f, .95f, 0, 0, .05f, .2f, .5f); t += 1.22f; } }
+void skylark(Clip *c) { u32 k = c.seed; float t = 0, T = c.n / (float)RATE; int p = 0; while (t < T - .3f) { u32 q = key(k, 10 + (u32)p++); float f = between(q, 1, 2600, 5600), g = f * between(q, 2, .72f, 1.4f), h = f * between(q, 3, .75f, 1.3f), l = between(q, 4, .035f, .085f); for (int i : 0..pick(q, 5, 3, 8)) { c.note(t, l, f, g, h, between(q, 6, .35f, .7f) * smooth(0, .6f, t) * (1 - smooth(T - 1, T, t)), rnd(q, 7) < .3f ? 55.f : 0.f, .06f, .05f); t += l + .012f; } t += between(q, 8, 0, .04f); } }
+void woodpecker(Clip *c) { u32 k = c.seed; float t = .05f, f = between(k, 1, 900, 1400); int n = pick(k, 2, 11, 16); for (int i : 0..n) { float u = (float)i / n, a = .95f * (1 - .75f * u); c.ring(t, f, .012f, a); c.ring(t, f * 1.83f, .006f, a * .5f); c.ring(t, f * .47f, .016f, a * .5f); c.puff(t, .008f, 3000, .8f, a * .7f, key(k, 40 + (u32)i), .02f); t += .052f - .018f * u; } }
+// a voice from a throat: pulses of breath through two or three hollows
+void throat(Clip *c, float t, float len, float f0, float f1, float a, float b, float d, float amp, float rough, u32 s) {
+    int n = (int)(len * RATE), at = (int)(t * RATE); Filter A = filter(2, a, 5), B = filter(2, b, 6), D = filter(2, d, 6); float ph = 0; for (int i : 0..n) { float u = (float)i / n, f = mixf(f0, f1, u) * (1 + .03f * (slow(s, u * 9) - .5f)); ph += f / RATE; if (ph >= 1) ph -= 1; float x = (1 - 2 * ph) * (1 - rough) + rough * hiss(&s) * (ph < .4f ? 1.6f : .3f), e = smooth(0, .08f, u) * (1 - smooth(.6f, 1, u)); c.add(at + i, amp * e * (A.run(x) * 2.4f + B.run(x) * 1.8f + D.run(x))); }
+}
+void raven(Clip *c) { u32 k = c.seed; float t = .05f; for (int i : 0..pick(k, 1, 2, 4)) { u32 q = key(k, 10 + (u32)i); throat(c, t, between(q, 1, .20f, .32f), 105, 78, 950, 1500, 2500, 1, .35f, q); t += between(q, 2, .42f, .60f); } }
+void buzzard(Clip *c) { u32 k = c.seed; float f = between(k, 1, 2500, 3000); c.note(.05f, .95f, f * .92f, f, f * .62f, .8f, 32, .012f, .30f, .06f, .5f); }
+void duck(Clip *c) { u32 k = c.seed; float t = .05f; int n = pick(k, 1, 3, 7); for (int i : 0..n) { u32 q = key(k, 10 + (u32)i); throat(c, t, between(q, 1, .13f, .19f), 265 - 8.f * i, 215 - 8.f * i, 1250, 2050, 3100, 1 - .11f * i, .12f, q); t += between(q, 2, .22f, .30f); } }
+void owl(Clip *c) {                                             // hooo ... hu, huhuhuhooo
+    u32 k = c.seed; float f = between(k, 1, 760, 860); c.note(.05f, .75f, f * .93f, f, f * .94f, .85f, 0, 0, .07f, .25f, .4f); if (rnd(k, 2) < .8f) { c.note(2.5f, .12f, f * .95f, f, f * .95f, .4f, 0, 0, .05f, .3f, .4f); float t = 2.85f; for (int i : 0..9) { c.note(t, .085f, f * .95f, f, f * .97f, .35f + .06f * i, 0, 0, .05f, .3f, .4f); t += .075f; } c.note(t, .95f, f, f * 1.02f, f * .90f, .9f, 6, .008f, .07f, .1f, .55f); }
+}
+int main() {
+    sound("bird/chaffinch", "chaffinch", chaffinch, 2.4f, false, 3); sound("bird/great_tit", "great tit", great_tit, 2.6f, false, 3); sound("bird/blackbird", "blackbird", blackbird, 2.8f, false, 5); sound("bird/robin", "robin", robin, 2.9f, false, 4); sound("bird/wren", "wren", wren, 4.2f, false, 2); sound("bird/chiffchaff", "chiffchaff", chiffchaff, 4, false, 2);
+    sound("bird/cuckoo", "cuckoo", cuckoo, 7.4f, false, 1); sound("bird/skylark", "skylark, high up", skylark, 10, false, 2); sound("bird/woodpecker", "a woodpecker drumming", woodpecker, .9f, false, 2); sound("bird/raven", "raven", raven, 2.3f, false, 3); sound("bird/buzzard", "buzzard", buzzard, 1.1f, false, 2); sound("bird/duck", "mallard", duck, 2.1f, false, 2); sound("bird/owl", "tawny owl", owl, 4.8f, false, 2);
+}

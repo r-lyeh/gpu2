@@ -1,0 +1,240 @@
+// kit.c2: what every recipe is made with: vectors, keyed random numbers, the mesh builder and the registry of recipes.
+//
+// REFERENCES       path[:preset][#seed][{overrides}]
+//   "street/hydrant"  "street/hydrant:yellow"  "vegetation/tree:pin_oak#7"  "vegetation/tree:plane#2{age: 'old', leaves: .4}"
+// The path names a recipe, a preset is a named set of settings, the seed drives every random choice, and the overrides (JSON5) set any setting by name.
+//
+// A RECIPE is a struct of settings, a function that builds, and a main() that registers it (c2 runs every imported module's main() first):
+//   struct Hydrant { string body; };
+//   void build(Kit *k, Hydrant *h) { ... }
+//   int main() { recipe("street/hydrant", "a fire hydrant", &defaults, build, "yellow", "{body: 'paint/yellow'}"); }
+//
+// UNITS: metres, y up. A recipe stands on the ground (y = 0) around its own origin, facing +x.
+// DETAIL never changes what a thing is, only how finely it is made. So random numbers are never drawn from one running sequence: each part has a key (key(k.seed, 3)), and everything
+// about that part comes from its key. A recipe that skips a part at low detail leaves all the others as they were.
+#import "runtime"
+#import "runtime/serial"
+
+[[export]] const float PI = 3.14159265f;
+[[export]] struct vec2 { float x, y; };
+[[export]] struct vec3 { float x, y, z; };
+[[export, operator+]] vec3 v_add(vec3 a, vec3 b) { return vec3(a.x + b.x, a.y + b.y, a.z + b.z); }
+[[export, operator-]] vec3 v_sub(vec3 a, vec3 b) { return vec3(a.x - b.x, a.y - b.y, a.z - b.z); }
+[[export, operator*]] vec3 v_mul(vec3 a, float s) { return vec3(a.x * s, a.y * s, a.z * s); }
+[[export]] float vec3_dot(vec3 a, vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+[[export]] vec3 vec3_cross(vec3 a, vec3 b) { return vec3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
+[[export]] float vec3_len(vec3 a) { return sqrtf(a.x * a.x + a.y * a.y + a.z * a.z); }
+[[export]] vec3 vec3_norm(vec3 a) { float l = a.len(); return l > 1e-9f ? a * (1 / l) : vec3(0, 1, 0); }
+[[export]] vec3 vec3_mix(vec3 a, vec3 b, float t) { return a + (b - a) * t; }
+[[export]] vec3 vec3_side(vec3 a) { return (fabsf(a.y) < 0.95f ? a.cross(vec3(0, 1, 0)) : a.cross(vec3(1, 0, 0))).norm(); }      // some direction across a
+[[export]] float mixf(float a, float b, float t) { return a + (b - a) * t; }
+[[export]] float sat(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+[[export]] float smooth(float a, float b, float x) { float t = sat((x - a) / (b - a)); return t * t * (3 - 2 * t); }
+
+// ---- random numbers by key
+[[export]] u32 key(u32 a, u32 b) { u32 h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA6Bu; h = (h ^ (h >> 15)) * 0x2C1B3C6Du; h = (h ^ (h >> 12)) * 0x297A2D39u; return h ^ (h >> 15); }
+[[export]] float rnd(u32 k, u32 i) { return (float)(key(k, i) >> 8) / 16777216.f; }                          // 0..1: number i of key k
+[[export]] float between(u32 k, u32 i, float a, float b) { return a + (b - a) * rnd(k, i); }
+[[export]] int pick(u32 k, u32 i, int a, int b) { return a + (int)(rnd(k, i) * (float)(b - a + 1)); }        // a..b, both ends in
+[[export]] float bell(u32 k, u32 i) { return (rnd(k, i) + rnd(k, i + 1000) + rnd(k, i + 2000)) * 2 - 3; }     // about -3..3, mostly near 0
+float lattice(int x, int y, int z, u32 s) { return (float)(key(key((u32)x + s, (u32)y), (u32)z) & 0xffffu) / 65535.f; }
+[[export]] float noise(vec3 p, u32 s) {                                                                       // smooth value noise, 0..1
+    float fx = floorf(p.x), fy = floorf(p.y), fz = floorf(p.z), x = p.x - fx, y = p.y - fy, z = p.z - fz;
+    int i = (int)fx, j = (int)fy, k = (int)fz;
+    x = x * x * (3 - 2 * x); y = y * y * (3 - 2 * y); z = z * z * (3 - 2 * z);
+    float a = mixf(mixf(lattice(i, j, k, s), lattice(i + 1, j, k, s), x), mixf(lattice(i, j + 1, k, s), lattice(i + 1, j + 1, k, s), x), y);
+    float b = mixf(mixf(lattice(i, j, k + 1, s), lattice(i + 1, j, k + 1, s), x), mixf(lattice(i, j + 1, k + 1, s), lattice(i + 1, j + 1, k + 1, s), x), y);
+    return mixf(a, b, z);
+}
+
+// ---- the mesh builder
+[[export]] struct Vtx { vec3 p, n; vec2 uv; float wind; };                    // wind: how much of the wind's push this vertex takes (0: the ground)
+[[export]] struct Mesh { const char *mat; array(Vtx) v; array(u32) i; };      // one per material role
+[[export]] struct Kit {
+    u32 seed;
+    float detail;                   // 0.25 far away .. 1 normal .. 2 close up
+    float condition;                // 0 new .. 1 derelict: slow, everywhere, caused by nobody (dirt, rust, fading)
+    float damage;                   // 0 intact .. 1 wrecked: sudden, local, caused by something
+    array(Mesh) mesh;
+    float foot;                     // the radius it takes up on the ground
+};
+[[export]] int Kit_seg(Kit *k, int n, int lo = 3) { int s = (int)(n * k.detail + .5f); return s < lo ? lo : s; }  // a segment count at this detail
+[[export]] bool Kit_has(Kit *k, float level) { return k.detail >= level; }                                       // small features: worth making from this detail up
+Mesh *mesh_of(Kit *k, const char *mat) {
+    for (Mesh *m : k.mesh) if (!strcmp(m.mat, mat)) return m;
+    Mesh m = {}; m.mat = mat;
+    k.mesh.push(m);
+    return &k.mesh[k.mesh.count() - 1];
+}
+[[export]] int Kit_triangles(Kit *k) { int n = 0; for (Mesh *m : k.mesh) n += (int)m.i.count() / 3; return n; }
+[[export]] u32 Kit_vtx(Kit *k, const char *mat, Vtx v) { Mesh *m = mesh_of(k, mat); m.v.push(v); return (u32)m.v.count() - 1; }
+[[export]] void Kit_tri(Kit *k, const char *mat, u32 a, u32 b, u32 c) { Mesh *m = mesh_of(k, mat); m.i.push(a); m.i.push(b); m.i.push(c); }
+
+// four corners, counter-clockwise seen from the front; uv in metres from the first corner unless given
+[[export]] void Kit_quad(Kit *k, const char *mat, vec3 a, vec3 b, vec3 c, vec3 d, float wind = 0) {
+    vec3 n = (b - a).cross(d - a).norm();
+    float w = (b - a).len(), h = (d - a).len();
+    u32 i = k.vtx(mat, Vtx(a, n, vec2(0, h), wind)); k.vtx(mat, Vtx(b, n, vec2(w, h), wind)); k.vtx(mat, Vtx(c, n, vec2(w, 0), wind)); k.vtx(mat, Vtx(d, n, vec2(0, 0), wind));
+    k.tri(mat, i, i + 1, i + 2); k.tri(mat, i, i + 2, i + 3);
+}
+// a box standing at y0, centred on (x, z), w along x, d along z, turned by yaw; bevel: its edges cut at 45 degrees (nothing real has a perfect edge, and the cut catches the light)
+[[export]] void Kit_box(Kit *k, const char *mat, float x, float z, float w, float d, float h, float y0 = 0, float yaw = 0, float bevel = 0) {
+    float cs = cosf(yaw), sn = sinf(yaw), W = w / 2, D = d / 2, e = k.has(.75f) ? bevel : 0;
+    vec3 at(float a, float y, float b, float x, float z, float cs, float sn) { return vec3(x + a * cs + b * sn, y, z - a * sn + b * cs); }
+    #define P(a, y, b) at(a, y, b, x, z, cs, sn)
+    float y1 = y0 + h, t = y1 - e;
+    k.quad(mat, P(-W + e, y1, D - e), P(W - e, y1, D - e), P(W - e, y1, -D + e), P(-W + e, y1, -D + e));
+    k.quad(mat, P(-W + e, y0, -D + e), P(W - e, y0, -D + e), P(W - e, y0, D - e), P(-W + e, y0, D - e));
+    k.quad(mat, P(-W + e, y0, D), P(W - e, y0, D), P(W - e, t, D), P(-W + e, t, D));
+    k.quad(mat, P(W - e, y0, -D), P(-W + e, y0, -D), P(-W + e, t, -D), P(W - e, t, -D));
+    k.quad(mat, P(W, y0, D - e), P(W, y0, -D + e), P(W, t, -D + e), P(W, t, D - e));
+    k.quad(mat, P(-W, y0, -D + e), P(-W, y0, D - e), P(-W, t, D - e), P(-W, t, -D + e));
+    if (e > 0) {
+        k.quad(mat, P(-W + e, t, D), P(W - e, t, D), P(W - e, y1, D - e), P(-W + e, y1, D - e));
+        k.quad(mat, P(W - e, t, -D), P(-W + e, t, -D), P(-W + e, y1, -D + e), P(W - e, y1, -D + e));
+        k.quad(mat, P(W, t, D - e), P(W, t, -D + e), P(W - e, y1, -D + e), P(W - e, y1, D - e));
+        k.quad(mat, P(-W, t, -D + e), P(-W, t, D - e), P(-W + e, y1, D - e), P(-W + e, y1, -D + e));
+        k.quad(mat, P(W - e, y0, D), P(W, y0, D - e), P(W, t, D - e), P(W - e, t, D));
+        k.quad(mat, P(-W, y0, D - e), P(-W + e, y0, D), P(-W + e, t, D), P(-W, t, D - e));
+        k.quad(mat, P(W, y0, -D + e), P(W - e, y0, -D), P(W - e, t, -D), P(W, t, -D + e));
+        k.quad(mat, P(-W + e, y0, -D), P(-W, y0, -D + e), P(-W, t, -D + e), P(-W + e, t, -D));
+        for (int c : 0..4) {                                           // the four top corners
+            float sx = c == 0 || c == 3 ? 1 : -1, sz = c < 2 ? 1 : -1;
+            vec3 p = P(sx * W, t, sz * (D - e)), q = P(sx * (W - e), t, sz * D), r = P(sx * (W - e), y1, sz * (D - e));
+            vec3 g = (q - p).cross(r - p).norm();
+            if (g.y < 0) { vec3 h = p; p = q; q = h; g = g * -1; }
+            u32 i = k.vtx(mat, Vtx(p, g, vec2(0, 0), 0)); k.vtx(mat, Vtx(q, g, vec2(e, 0), 0)); k.vtx(mat, Vtx(r, g, vec2(0, e), 0));
+            k.tri(mat, i, i + 1, i + 2);
+        }
+    }
+    #undef P
+}
+// where a trunk meets the ground: it widens into ribs, and each rib goes on as a root that dives into the soil. r: the trunk's radius, dir: where it leans to, ribs: how many, wide: how far they stand out (in r)
+[[export]] float flare_top(float r) { return fminf(3.2f * r, .95f); }      // where it ends and the trunk goes on
+[[export]] void Kit_flare(Kit *k, const char *mat, float r, vec3 dir, int ribs, float wide, u32 q, bool roots, float uv_len = 1) {
+    enum { RINGS = 6, MAX = 24 };
+    float hi = flare_top(r); int sides = ribs * 4 > MAX ? MAX : ribs * 4; if (!roots) sides = 8;
+    float at[12], len[12]; for (int i : 0..ribs) { at[i] = 2 * PI * ((float)i + .30f * bell(q, 10 + (u32)i)) / (float)ribs; len[i] = between(q, 30 + (u32)i, .55f, 1.25f); }
+    vec3 P[RINGS][MAX + 1]; vec3 ax = dir.norm(), s = ax.side(), b = ax.cross(s);      // (the same frame as the tube that goes on from it: the bark runs through)
+    for (int i : 0..RINGS) {
+        float t = (float)i / (RINGS - 1), y = i == 0 ? -.25f : hi * t, f = powf(1 - t, 2.2f);
+        for (int j : 0..=sides) {
+            float a = 2 * PI * (float)(j % sides) / (float)sides, lobe = 0;
+            for (int l : 0..ribs) { float c = cosf(a - at[l]); if (c > 0) lobe = fmaxf(lobe, powf(c, 7) * len[l]); }
+            float R = r * (1 + f * wide * (.22f + .95f * lobe));
+            P[i][j] = dir * y + (s * cosf(a) + b * sinf(a)) * R;
+        }
+    }
+    float around = fmaxf(1, floorf(2 * PI * r / uv_len + .5f)); u32 first = 0;
+    for (int i : 0..RINGS) for (int j : 0..=sides) {
+        vec3 u = P[i][(j + 1) % sides] - P[i][(j + sides - 1) % sides], v = P[i + 1 < RINGS ? i + 1 : i][j] - P[i > 0 ? i - 1 : 0][j], n = v.cross(u).norm(); if (i == RINGS - 1) n = (s * cosf(2 * PI * j / sides) + b * sinf(2 * PI * j / sides));
+        if (n.dot(s * cosf(2 * PI * j / sides) + b * sinf(2 * PI * j / sides)) < 0) n = n * -1;
+        u32 e = k.vtx(mat, Vtx(P[i][j], n, vec2(around * (float)j / (float)sides, P[i][j].y / uv_len), 0)); if (!i && !j) first = e;
+    }
+    for (int i : 0..RINGS - 1) for (int j : 0..sides) { u32 a = first + (u32)(i * (sides + 1) + j), b = a + 1, c = a + (u32)sides + 1, d = c + 1; k.tri(mat, a, b, d); k.tri(mat, a, d, c); }
+    if (roots) for (int l : 0..ribs) {
+        float a = at[l], L = r * between(q, 50 + (u32)l, 2.2f, 4.2f) * len[l], w = r * .30f * len[l] * fminf(wide, 1.2f); Ring p[5]; vec3 o = (s * cosf(a) + b * sinf(a)) * (r * .9f); a = atan2f(o.z, o.x);
+        for (int i : 0..5) { float t = (float)i / 4; a += .35f * bell(q, 70 + (u32)(l * 5 + i)); p[i] = Ring(vec3(o.x, w * (1.0f - 2.3f * t) + (i == 2 ? .25f * w : 0), o.z), w * (1.15f - .85f * t), 0); o = o + vec3(cosf(a), 0, sinf(a)) * (L / 4); }
+        k.tube(mat, p, 5, 6, false, uv_len);
+    }
+}
+// a round, smooth tube through points with a radius at each: branches, pipes, posts, rails. The ring is carried along the path without twisting, so consecutive pieces join.
+[[export]] struct Ring { vec3 p; float r, wind; };
+[[export]] void Kit_tube(Kit *k, const char *mat, Ring *path, int n, int sides, bool cap = false, float uv_len = 1, float from = 0) {      // from: how far along the pattern it starts (m)
+    if (n < 2) return;
+    vec3 t = (path[1].p - path[0].p).norm(), s = t.side();
+    u32 first = 0;
+    float along = from, around = fmaxf(1, floorf(2 * PI * path[0].r / uv_len + .5f));       // a whole number of texture repeats round it: no seam
+    for (int i : 0..n) {
+        vec3 d = (path[i + 1 < n ? i + 1 : i].p - path[i > 0 ? i - 1 : 0].p).norm();
+        s = (s - d * s.dot(d)).norm();
+        vec3 b = d.cross(s);
+        if (i) along += (path[i].p - path[i - 1].p).len();
+        for (int j : 0..=sides) {
+            float a = 2 * PI * (float)j / (float)sides;
+            vec3 o = s * cosf(a) + b * sinf(a);
+            u32 v = k.vtx(mat, Vtx(path[i].p + o * path[i].r, o, vec2(around * (float)j / (float)sides, along / uv_len), path[i].wind));
+            if (!i && !j) first = v;
+        }
+    }
+    u32 R = (u32)sides + 1;
+    for (int i : 0..n - 1) for (int j : 0..sides) {
+        u32 a = first + (u32)i * R + (u32)j, b = a + 1, c = a + R, d = c + 1;
+        k.tri(mat, a, b, d); k.tri(mat, a, d, c);
+    }
+    if (cap) {
+        vec3 d = (path[n - 1].p - path[n - 2].p).norm(), b = d.cross(s);
+        u32 c = k.vtx(mat, Vtx(path[n - 1].p, d, vec2(0, 0), path[n - 1].wind));
+        for (int j : 0..=sides) { float a = 2 * PI * (float)j / (float)sides; vec3 o = s * cosf(a) + b * sinf(a); k.vtx(mat, Vtx(path[n - 1].p + o * path[n - 1].r, d, vec2(o.x, o.z), path[n - 1].wind)); }
+        for (int j : 0..sides) k.tri(mat, c, c + 1 + (u32)j, c + 2 + (u32)j);
+    }
+}
+// a profile (radius, height) turned round an upright axis at (x, z): hydrants, bollards, globes, pots. Two points in the same place make a hard edge; elsewhere the shading is smooth.
+[[export]] void Kit_lathe(Kit *k, const char *mat, vec2 *pr, int n, float x, float z, float y0, int sides) {
+    int start = 0;
+    while (start < n - 1) {
+        int end = start + 1;
+        while (end < n - 1 && !(pr[end].x == pr[end + 1].x && pr[end].y == pr[end + 1].y)) end++;
+        u32 first = 0;
+        for (int i : start..=end..1) {
+            int a = i > start ? i - 1 : i, b = i < end ? i + 1 : i;
+            float dx = pr[b].x - pr[a].x, dy = pr[b].y - pr[a].y, l = sqrtf(dx * dx + dy * dy); if (l < 1e-9f) l = 1;
+            for (int j : 0..=sides) {
+                float g = 2 * PI * (float)j / (float)sides;
+                u32 v = k.vtx(mat, Vtx(vec3(x + cosf(g) * pr[i].x, y0 + pr[i].y, z - sinf(g) * pr[i].x), vec3(cosf(g) * dy / l, -dx / l, -sinf(g) * dy / l), vec2(2 * PI * .1f * (float)j / (float)sides, pr[i].y), 0));
+                if (i == start && !j) first = v;
+            }
+        }
+        u32 R = (u32)sides + 1;
+        for (int i = 0; i < end - start; i++) for (int j : 0..sides) {
+            u32 a = first + (u32)i * R + (u32)j, b = a + 1, c = a + R, d = c + 1;
+            if (pr[start + i].x > 1e-6f) k.tri(mat, a, b, d);
+            if (pr[start + i + 1].x > 1e-6f) k.tri(mat, a, d, c);
+        }
+        start = end + (end < n - 1 ? 1 : 0);
+        if (end == n - 1) break;
+    }
+}
+
+// ---- the registry
+[[export]] typedef void (*BuildFn)(Kit *k, void *settings);
+struct Preset { const char *name, *json; };
+struct Recipe { const char *path, *desc; any defaults; BuildFn build; array(Preset) presets; };
+array(Recipe) recipes;
+[[export]] void recipe(const char *path, const char *desc, any defaults, void *build) { Recipe r = {}; r.path = path; r.desc = desc; r.defaults = defaults; r.build = (BuildFn)build; recipes.push(r); }
+[[export]] void preset(const char *name, const char *json) { Preset p = {name, json}; recipes[recipes.count() - 1].presets.push(p); }       // of the recipe registered last
+[[export]] void recipes_list(void) {
+    for (Recipe *r : recipes) {
+        printf("%-24s %s\n", r.path, r.desc);
+        for (Preset *p : r.presets) printf("    :%-20s %s\n", p.name, p.json);
+    }
+}
+// builds what a reference names. An unknown recipe, preset or setting is reported, and what can be built is.
+[[export]] Kit make_ref(const char *ref, float detail = 1, float condition = 0, float damage = 0) {
+    Kit k = {}; k.detail = detail; k.condition = condition; k.damage = damage;
+    char path[128] = "", name[64] = "", over[512] = "";
+    int n = (int)strcspn(ref, ":#{"); snprintf(path, sizeof path, "%.*s", n, ref);
+    const char *p = ref + n;
+    if (*p == ':') { p++; n = (int)strcspn(p, "#{"); snprintf(name, sizeof name, "%.*s", n, p); p += n; }
+    u32 seed = 0;
+    if (*p == '#') { p++; seed = (u32)strtoul(p, NULL, 10); p += strcspn(p, "{"); }
+    if (*p == '{') snprintf(over, sizeof over, "%s", p);
+    u32 h = 2166136261u; for (const char *c = path; *c; c++) h = (h ^ (u32)(unsigned char)*c) * 16777619u;
+    k.seed = key(h, seed);
+    for (Recipe *r : recipes) {
+        if (strcmp(r.path, path)) continue;
+        void *s = calloc(1, r.defaults.type.size);
+        memcpy(s, r.defaults.p, r.defaults.type.size);
+        any a = {r.defaults.type, s};
+        string err = {};
+        bool found = !name[0];
+        for (Preset *q : r.presets) if (!strcmp(q.name, name)) { a.parse(q.json, &err); found = true; }
+        if (!found) printf("%s: no preset '%s'\n", path, name);
+        if (over[0]) a.parse(over, &err);
+        if (err.len()) printf("%s: %s", ref, err.data());
+        r.build(&k, s);
+        return k;
+    }
+    printf("no recipe '%s'\n", path);
+    return k;
+}

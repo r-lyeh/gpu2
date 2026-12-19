@@ -1,0 +1,153 @@
+// castle/fort: a castle that is lived in, as pieces that src/ways.c puts together: ramparts, round towers, a gatehouse, the great tower, a hall, timbered houses; a lighthouse and a wooden watchtower for other places.
+// The walls are farm/ruin's (rows of narrow columns): battlements are columns of two heights. Everything has a foot that reaches into the ground.
+#import "core/kit"
+#import "farm/ruin"
+
+#define WALL "castle/wall"
+#define PALE "castle/pale"
+// battlements along l, from y up: a low wall with teeth. worn: how many of the teeth have lost their top
+void teeth(Kit *k, Line *l, float y, float low, float high, float tooth, u32 q, float worn) {
+    float h[COLS]; int pairs = (int)(l.len / (2 * tooth) + .5f), n = pairs * 2; if (n > COLS) n = COLS; float keep_ = foot_y; foot_y = y;
+    for (int i : 0..n) h[i] = y + (i & 1 ? low : high - (rnd(q, (u32)i) < worn ? between(q, 200 + (u32)i, .25f, .6f) : 0)); ragged(k, WALL, l, h, n, NULL, 0); for (int i : 0..n) plate(k, PALE, l, l.len * i / n, l.len * (i + 1) / n, y, false); foot_y = keep_;
+}
+// stones that stand a little out of the wall's face: they catch the light, and the wall's edge is no ruled line. l: the outside
+void proud(Kit *k, Line *l, float y0, float y1, int n, u32 q) {
+    if (!k.has(.3f)) return;
+    for (int i : 0..n) { u32 s = key(q, (u32)i); float u = l.len * rnd(s, 1), y = mixf(y0, y1, powf(rnd(s, 2), 1.4f)), w = between(s, 3, .50f, 1.05f), h = between(s, 4, .34f, .54f); if (l.r <= 0) u = fminf(fmaxf(u, w / 2), l.len - w / 2);
+        vec3 p = line_at(l, u, false); float yaw = l.r > 0 ? PI / 2 - u / l.r : -atan2f(l.al.z, l.al.x); k.box(WALL, p.x, p.z, w, between(s, 5, .07f, .15f), h, step_down(y), yaw, .05f); }
+}
+void slit(Kit *k, Line *l, float u, float y, float h) {          // an arrow loop: a dark cut between two pale stones, with a cross arm
+    vec3 p = line_at(l, u, false); float yaw = l.r > 0 ? PI / 2 - u / l.r : -atan2f(l.al.z, l.al.x); vec3 a = vec3(cosf(yaw), 0, -sinf(yaw)), o = vec3(sinf(yaw), 0, cosf(yaw));
+    k.box("stone/gap", p.x, p.z, .11f, .06f, h, y, yaw); k.box("stone/gap", p.x, p.z, .40f, .06f, .11f, y + h * .58f, yaw); if (k.has(.3f)) for (int s : 0..2) { vec3 c = p + a * (s ? .30f : -.30f); k.box(PALE, c.x - o.x * .03f, c.z - o.z * .03f, .30f, .14f, h * .36f, y + .04f, yaw, .02f); }
+}
+void window(Kit *k, vec3 p, float yaw, float w, float h, bool two) {      // pointed, in a pale frame, dark inside; two: with a pillar in its middle
+    vec3 a = vec3(cosf(yaw), 0, -sinf(yaw)), o = vec3(sinf(yaw), 0, cosf(yaw)), up = vec3(0, 1, 0); float d = .045f; int n = k.has(.3f) ? 6 : 2;
+    vec3 at(vec3 p, vec3 a, vec3 up, float x, float y) { return p + a * x + up * y; } float arch(float t, float w, float h) { return h - w * .62f + w * .62f * powf(1 - fabsf(t), .62f); }
+    for (int i : 0..n) { float t0 = -1 + 2.f * i / n, t1 = -1 + 2.f * (i + 1) / n; vec3 q = p + o * d; k.quad("house/glass", at(q, a, up, t0 * w / 2, 0), at(q, a, up, t1 * w / 2, 0), at(q, a, up, t1 * w / 2, arch(t1, w, h)), at(q, a, up, t0 * w / 2, arch(t0, w, h)));
+        float W = w + .34f, H = h + .20f; vec3 r = p + o * (d + .05f); k.quad(PALE, at(r, a, up, t0 * w / 2, arch(t0, w, h)), at(r, a, up, t1 * w / 2, arch(t1, w, h)), at(r, a, up, t1 * W / 2, arch(t1, W, H)), at(r, a, up, t0 * W / 2, arch(t0, W, H))); }
+    for (int s : 0..2) { vec3 c = p + a * ((s ? 1 : -1) * (w / 2 + .085f)) + o * .02f; k.box(PALE, c.x, c.z, .17f, .20f, h - w * .60f, p.y, yaw); } k.box(PALE, p.x + o.x * .06f, p.z + o.z * .06f, w + .50f, .26f, .15f, p.y - .15f, yaw); if (two && k.has(.3f)) k.box(PALE, p.x + o.x * .05f, p.z + o.z * .05f, .10f, .10f, h - .06f, p.y, yaw);
+}
+void cone(Kit *k, const char *m, float r, float y, float h, int sides) {      // a pointed roof, bent a little outward at its eave
+    vec2 pr[5] = {vec2(r * 1.16f, 0), vec2(r * .90f, h * .16f), vec2(r * .48f, h * .54f), vec2(r * .16f, h * .86f), vec2(.02f, h)}; turned(k, m, pr, 5, 0, 0, y, sides); vec2 un[2] = {vec2(r * .6f, .02f), vec2(r * 1.16f, 0)}; k.lathe("wood/dark", un, 2, 0, 0, y, sides);
+    vec2 tip[3] = {vec2(.05f, 0), vec2(.05f, .7f), vec2(0, .8f)}; if (k.has(.3f)) k.lathe("metal/cast_iron", tip, 3, 0, 0, y + h - .1f, 5);
+}
+void corbels(Kit *k, Line *l, float y, float out, int n) {       // the short stones that carry what juts out over them
+    if (!k.has(.3f)) return; for (int i : 0..n) { vec3 p = line_at(l, l.len * ((float)i + .5f) / n, false); float yaw = l.r > 0 ? PI / 2 - l.len * ((float)i + .5f) / n / l.r : -atan2f(l.al.z, l.al.x); vec3 o = vec3(sinf(yaw), 0, cosf(yaw)); k.box(PALE, p.x + o.x * out * .3f, p.z + o.z * out * .3f, .24f, out * 1.1f, .30f, y, yaw); k.box(PALE, p.x, p.z, .24f, out * .8f, .30f, y - .28f, yaw); }
+}
+
+// a piece of the outer wall, along x, its outside toward +z, with a walk behind the battlements
+struct Rampart { float length [[clamp(3, 14)]]; float height [[clamp(2.5f, 12)]]; float thick [[clamp(.8f, 4)]]; float worn [[clamp(0, 1)]]; }; Rampart rampart_def = {8, 6.4f, 2.0f, .12f};
+void build_rampart(Kit *k, Rampart *t) {
+    course = .52f; foot_y = -1.6f; float L = t.length, H = t.height, T = t.thick; Line l = {vec3(-L / 2, 0, T / 2), vec3(1, 0, 0), 0, L, T}; float h[COLS]; int n = k.seg(4, 1); for (int i : 0..n) h[i] = H; ragged(k, WALL, &l, h, n, NULL, 0);
+    k.quad("house/step", vec3(-L / 2, H + .01f, T / 2), vec3(L / 2, H + .01f, T / 2), vec3(L / 2, H + .01f, -T / 2), vec3(-L / 2, H + .01f, -T / 2));
+    float s0 = 1.5f, S = .55f; k.quad(WALL, vec3(-L / 2, -1.6f, T / 2 + S), vec3(L / 2, -1.6f, T / 2 + S), vec3(L / 2, s0, T / 2 + .02f), vec3(-L / 2, s0, T / 2 + .02f));      // its foot stands out
+    Line p = {vec3(-L / 2, 0, T / 2 + .16f), vec3(1, 0, 0), 0, L, .50f}; k.box(PALE, 0, T / 2, L, .40f, .24f, H - .30f); teeth(k, &p, H - .08f, .85f, 1.75f, L / 12, k.seed, t.worn); corbels(k, &l, H - .56f, .34f, (int)(L / 1.0f));
+    proud(k, &l, .9f, H - 1.0f, (int)(L * H * .26f), key(k.seed, 3)); slit(k, &l, L * .30f, 2.6f, 1.25f); if (k.seed & 1) slit(k, &l, L * .74f, 2.6f, 1.25f); foot_y = -.9f; k.foot = L / 2;
+}
+// a round tower. roof: a slate cone inside its battlements
+struct Tower { float radius [[clamp(1.5f, 7)]]; float height [[clamp(4, 26)]]; bool roof; float worn [[clamp(0, 1)]]; }; Tower tower_def = {3.4f, 11, false, .10f};
+void build_tower(Kit *k, Tower *t) {
+    course = .52f; foot_y = -1.8f; float R = t.radius, H = t.height; int n = k.seg(40, 12); Line l = {vec3(0, 0, 0), vec3(1, 0, 0), R, 2 * PI * R, .9f}; float h[COLS]; for (int i : 0..n) h[i] = H; ragged(k, WALL, &l, h, n, NULL, 0);
+    vec2 skirt[4] = {vec2(R + .70f, -1.8f), vec2(R + .42f, .3f), vec2(R + .12f, 1.8f), vec2(R - .02f, 2.1f)}; turned(k, WALL, skirt, 4, 0, 0, 0, n); vec2 fl[2] = {vec2(R, 0), vec2(.01f, 0)}; turned(k, "house/step", fl, 2, 0, 0, H - .02f, n);
+    vec2 band[4] = {vec2(R - .05f, -.55f), vec2(R + .14f, -.45f), vec2(R + .14f, -.25f), vec2(R + .02f, -.20f)}; turned(k, PALE, band, 4, 0, 0, H * .52f, n);
+    Line p = {vec3(0, 0, 0), vec3(1, 0, 0), R + .38f, 2 * PI * (R + .38f), .48f}; corbels(k, &l, H - .52f, .42f, (int)(R * 5)); vec2 ring[2] = {vec2(R - .1f, 0), vec2(R + .38f, 0)}; turned(k, PALE, ring, 2, 0, 0, H - .22f, n); teeth(k, &p, H - .24f, 1.0f, 2.0f, 2 * PI * (R + .38f) / (2 * (float)k.seg((int)(R * 3.4f), 6)), k.seed, t.worn);
+    proud(k, &l, 1.2f, H - 1.2f, (int)(R * H * .7f), key(k.seed, 3)); for (int i : 0..7) slit(k, &l, l.len * ((float)i / 7 + .07f * rnd(k.seed, 30 + (u32)i)), 2.4f + (H - 5.6f) * (float)((i * 3) % 7) / 6, 1.2f);
+    if (t.roof) { vec2 drum[2] = {vec2(R - .45f, 0), vec2(R - .45f, 1.5f)}; turned(k, "castle/lime", drum, 2, 0, 0, H, n); cone(k, "slate", R - .30f, H + 1.45f, R * 2.3f, n); } foot_y = -.9f; k.foot = R;
+}
+// the gate, its passage along z, its front toward +z: two half round towers, an arch, a portcullis half way up, the doors open
+struct Gate { float height [[clamp(6, 16)]]; float wide [[clamp(2.4f, 5)]]; }; Gate gate_def = {9.6f, 3.4f};
+void build_gatehouse(Kit *k, Gate *t) {
+    course = .52f; foot_y = -1.6f; float H = t.height, W = t.wide, R = 2.5f, D = 6.0f, X = W / 2 + R + .15f; int n = k.seg(32, 10); u32 q = k.seed;
+    for (int s : 0..2) { float x = s ? X : -X; Line l = {vec3(x, 0, 1.4f), vec3(1, 0, 0), R, 2 * PI * R, .8f}; float h[COLS]; for (int i : 0..n) h[i] = H; ragged(k, WALL, &l, h, n, NULL, 0); k.box(WALL, x, -1.4f, 2 * R, D - .4f, H + 1.6f, -1.6f);
+        vec2 skirt[3] = {vec2(R + .55f, -1.6f), vec2(R + .32f, .3f), vec2(R - .02f, 1.9f)}; turned(k, WALL, skirt, 3, x, 1.4f, 0, n); vec2 fl[2] = {vec2(R + .1f, 0), vec2(.01f, 0)}; turned(k, "house/step", fl, 2, x, 1.4f, H + .01f, n); vec2 ring[2] = {vec2(R - .1f, 0), vec2(R + .34f, 0)}; turned(k, PALE, ring, 2, x, 1.4f, H - .22f, n); corbels(k, &l, H - .52f, .40f, 13);
+        Line p = {vec3(x, 0, 1.4f), vec3(1, 0, 0), R + .34f, 2 * PI * (R + .34f), .45f}; teeth(k, &p, H - .24f, .95f, 1.9f, 2 * PI * (R + .34f) / (2 * (float)k.seg(9, 5)), key(q, (u32)s), .1f); proud(k, &l, 1.2f, H - 1, 16, key(q, 5 + (u32)s)); slit(k, &l, l.len * .25f, 2.8f, 1.3f); slit(k, &l, l.len * (s ? .36f : .14f), 5.6f, 1.2f); }
+    Line m = {vec3(-W / 2 - .3f, 0, 1.6f), vec3(1, 0, 0), 0, W + .6f, D - 1.0f}; float h[COLS]; int c = 13; for (int i : 0..c) h[i] = H - .8f; float hi = 3.9f;      // the middle: columns whose doorways rise to an arch
+    Gap g[13]; int ng = 0; for (int i : 0..c) { float u0 = m.len * i / c, u1 = m.len * (i + 1) / c, x = ((u0 + u1) / 2 - m.len / 2) / (W / 2); if (fabsf(x) < 1) g[ng++] = Gap(u0, u1, -2, hi - W * .5f * (1 - sqrtf(1 - x * x))); } ragged(k, WALL, &m, h, c, g, ng);
+    k.quad("house/step", vec3(-W / 2, H - .78f, 1.6f), vec3(W / 2, H - .78f, 1.6f), vec3(W / 2, H - .78f, 2.6f - D), vec3(-W / 2, H - .78f, 2.6f - D)); Line p = {vec3(-W / 2 - .2f, 0, 1.95f), vec3(1, 0, 0), 0, W + .4f, .45f}; teeth(k, &p, H - 1.0f, 1.0f, 1.9f, (W + .4f) / 6, key(q, 9), .1f); corbels(k, &m, H - 1.3f, .40f, 5);
+    if (k.has(.3f)) for (int i : 0..9) { float a = PI * ((float)i + .5f) / 9, r = W / 2 + .24f; Ring v[2] = {Ring(vec3(cosf(a) * (r - .30f), hi - W / 2 + sinf(a) * (r - .30f), 1.66f), .22f, 0), Ring(vec3(cosf(a) * (r + .22f), hi - W / 2 + sinf(a) * (r + .22f), 1.66f), .25f, 0)}; k.tube(PALE, v, 2, 4, true); }      // the arch's stones
+    int bars = k.has(.3f) ? 9 : 4; for (int i : 0..bars) k.box("metal/cast_iron", W * (((float)i + .5f) / bars - .5f), .7f, .07f, .07f, 2.4f, 2.2f); for (int i : 0..3) k.box("metal/cast_iron", 0, .7f, W, .05f, .07f, 2.5f + .55f * i);
+    for (int s : 0..2) { float x = (s ? 1 : -1) * (W / 2 - .10f); k.box("wood/dark", x, -1.2f, .12f, W / 2, 3.0f, 0); if (k.has(.3f)) for (int i : 0..3) k.box("metal/cast_iron", x - (s ? .07f : -.07f), -1.2f, .02f, W / 2 - .1f, .09f, .45f + .95f * i); }
+    window(k, vec3(0, 5.6f, 1.62f), 0, .8f, 1.5f, true); foot_y = -.9f; k.foot = X + R;
+}
+// the great tower: square, a turret on each corner, its windows bigger the higher they are
+struct Donjon { float side [[clamp(6, 18)]]; float height [[clamp(9, 32)]]; bool roof; }; Donjon donjon_def = {11.5f, 19, false};
+void build_donjon(Kit *k, Donjon *t) {
+    course = .52f; foot_y = -1.8f; float S = t.side, H = t.height; u32 q = k.seed;
+    for (int e : 0..4) { float a = PI / 2 * e; vec3 x = vec3(cosf(a), 0, -sinf(a)), z = vec3(sinf(a), 0, cosf(a)); Line l = {x * (-S / 2) + z * (S / 2), x, 0, S, 1.4f}; float h[COLS]; int n = k.seg(4, 1); for (int i : 0..n) h[i] = H; ragged(k, WALL, &l, h, n, NULL, 0); proud(k, &l, 1.4f, H - 1.2f, (int)(S * H * .17f), key(q, (u32)e));
+        for (int b : -1..=1) { vec3 p = z * (S / 2 + .22f) + x * ((S / 2 - .75f) * b); if (!b && e == 0) continue; k.box(WALL, p.x, p.z, b ? 1.9f : 1.2f, .55f, H * (b ? 1.f : .72f) + 1.8f, -1.8f, a, .06f); vec3 f = z * (S / 2 + .34f) + x * ((S / 2 - .75f) * b); k.box(PALE, f.x, f.z, b ? 2.1f : 1.4f, .75f, .30f, 1.35f, a, .08f); }      // flat buttresses
+        k.box(PALE, z.x * S / 2, z.z * S / 2, S, .30f, .24f, H * .40f, a); k.box(PALE, z.x * S / 2, z.z * S / 2, S, .30f, .24f, H * .72f, a);
+        for (int r : 0..3) for (int c : 0..2) { vec3 p = z * (S / 2 + .02f) + x * (S * (c ? .22f : -.22f)); p.y = r == 0 ? H * .23f : r == 1 ? H * .46f : H * .77f; if (r) window(k, p, a, r == 2 ? 1.0f : .75f, r == 2 ? 2.2f : 1.7f, r == 2); else slit(k, &l, S * (c ? .72f : .28f), p.y, 1.3f); }
+        Line p = {x * (-S / 2) + z * (S / 2 + .30f), x, 0, S, .55f}; teeth(k, &p, H - .1f, 1.0f, 2.0f, S / 14, key(q, 40 + (u32)e), .12f); corbels(k, &l, H - .42f, .42f, (int)(S * 1.1f)); }
+    k.quad("house/step", vec3(-S / 2, H + .01f, S / 2), vec3(S / 2, H + .01f, S / 2), vec3(S / 2, H + .01f, -S / 2), vec3(-S / 2, H + .01f, -S / 2));
+    for (int c : 0..4) { float X = (c & 1 ? 1 : -1) * (S / 2 - .5f), Z = (c & 2 ? 1 : -1) * (S / 2 - .5f), R = 1.35f, h1 = c == 3 ? 5.4f : 3.4f; int n = k.seg(18, 7); vec2 pr[2] = {vec2(R, 0), vec2(R, h1)}; turned(k, WALL, pr, 2, X, Z, H - .5f, n); vec2 fl[2] = {vec2(R + .2f, 0), vec2(.01f, 0)}; turned(k, "house/step", fl, 2, X, Z, H - .5f + h1, n); vec2 rg[3] = {vec2(R, -.35f), vec2(R + .22f, -.05f), vec2(R + .22f, 0)}; turned(k, PALE, rg, 3, X, Z, H - .5f + h1, n); Line p = {vec3(X, 0, Z), vec3(1, 0, 0), R + .22f, 2 * PI * (R + .22f), .30f}; teeth(k, &p, H - .5f + h1, .45f, 1.05f, 2 * PI * (R + .22f) / 14, key(q, 60 + (u32)c), .1f); }
+    k.box("wood/dark", 0, S / 2 + .05f, 1.5f, .14f, 2.5f, 3.4f); window(k, vec3(0, 5.95f, S / 2 + .02f), 0, .1f, .1f, false); for (int i : 0..9) k.box("house/step", -1.1f - .42f * i, S / 2 + .75f, .44f, 1.3f, 3.4f - .37f * i + 1.8f, -1.8f); k.box("house/step", 0, S / 2 + .75f, 2.0f, 1.3f, 5.2f, -1.8f);      // the door is up a flight of steps
+    if (t.roof) { float y = H + .3f, e = S / 2 - 1.5f, r = S * .42f; vec3 c = vec3(0, y + r, 0); for (int s : 0..4) { float a = PI / 2 * s; vec3 x = vec3(cosf(a), 0, -sinf(a)), z = vec3(sinf(a), 0, cosf(a)), u = vec3(0, y, 0); vec3 A = x * -e + z * e + u, B = x * e + z * e + u; k.quad("slate", A, B, c + x * .05f, c - x * .05f); } } foot_y = -.9f; k.foot = S / 2;
+}
+// gable roof over a box L x W: the ridge along x
+void gable(Kit *k, const char *roof, const char *wall, float L, float W, float y, float h, float over) {
+    float z = W / 2 + over, x = L / 2 + over, lo = y - over * h / (W / 2); k.quad(roof, vec3(-x, lo, z), vec3(x, lo, z), vec3(x, y + h, 0), vec3(-x, y + h, 0)); k.quad(roof, vec3(x, lo, -z), vec3(-x, lo, -z), vec3(-x, y + h, 0), vec3(x, y + h, 0)); vec3 d = vec3(0, -.14f, 0);
+    k.quad("wood/dark", vec3(x, lo, z) + d, vec3(-x, lo, z) + d, vec3(-x, y + h, 0) + d, vec3(x, y + h, 0) + d); k.quad("wood/dark", vec3(-x, lo, -z) + d, vec3(x, lo, -z) + d, vec3(x, y + h, 0) + d, vec3(-x, y + h, 0) + d);
+    k.quad("wood/dark", vec3(-x, lo, z) + d, vec3(x, lo, z) + d, vec3(x, lo, z), vec3(-x, lo, z)); k.quad("wood/dark", vec3(x, lo, -z) + d, vec3(-x, lo, -z) + d, vec3(-x, lo, -z), vec3(x, lo, -z));
+    for (int s : 0..2) { float g = s ? 1 : -1, X = g * L / 2; vec3 a = vec3(X, y, g * W / 2), b = vec3(X, y, -g * W / 2), c = vec3(X, y + h, 0), n = vec3(g, 0, 0); u32 v = k.vtx(wall, Vtx(a, n, vec2(0, -y), 0)); k.vtx(wall, Vtx(b, n, vec2(W, -y), 0)); k.vtx(wall, Vtx(c, n, vec2(W / 2, -y - h), 0)); k.tri(wall, v, v + 1, v + 2);
+        for (int e : 0..2) { float f = e ? 1 : -1; vec3 p = vec3(g * x, lo, f * z), t = vec3(g * x, y + h, 0); if ((e == 1) == (s == 1)) k.quad("wood/dark", p + d, t + d, t, p); else k.quad("wood/dark", t + d, p + d, p, t); } }
+}
+struct Hall { float length [[clamp(8, 26)]]; float width [[clamp(5, 11)]]; float eave [[clamp(3, 9)]]; }; Hall hall_def = {15, 7.4f, 5.2f};
+void build_hall(Kit *k, Hall *t) {
+    float L = t.length, W = t.width, E = t.eave; k.box(WALL, 0, 0, L, W, E + 1.4f, -1.4f); gable(k, "slate", WALL, L, W, E, W * .78f, .45f); int n = (int)(L / 3.2f);
+    for (int s : 0..2) { float z = s ? 1 : -1, yaw = s ? 0 : PI; for (int i : 0..n) { float x = L * (((float)i + .5f) / n - .5f); if (!(s && i == 0)) window(k, vec3(x, 1.7f, z * (W / 2 + .01f)), yaw, 1.1f, 2.7f, true); } for (int i : 0..=n) { float x = L * ((float)i / n - .5f) * .97f; k.box(WALL, x, z * (W / 2 + .30f), .75f, .85f, E * .62f + 1.4f, -1.4f, 0, .06f); k.box(PALE, x, z * (W / 2 + .22f), .82f, .75f, .28f, E * .62f, 0, .12f); } }
+    k.box("wood/dark", -L / 2 + L / n / 2, W / 2 + .07f, 1.5f, .10f, 2.5f, 0); k.box(PALE, -L / 2 + L / n / 2, W / 2 + .02f, 2.0f, .16f, 2.75f, 0); window(k, vec3(-L / 2 - .01f, 2.2f, 0), -PI / 2, 2.0f, 4.0f, true); window(k, vec3(L / 2 + .01f, 2.2f, 0), PI / 2, 2.0f, 4.0f, true); k.box(WALL, L * .22f, -W * .22f, 1.0f, 1.0f, 4.2f, E + 1.2f); k.box(PALE, L * .22f, -W * .22f, 1.2f, 1.2f, .2f, E + 5.4f); k.foot = L / 2;
+}
+// a house in a town: stone below, above it a floor that juts out, dark beams with lime between them
+struct Timber { float length [[clamp(4, 12)]]; float width [[clamp(4, 9)]]; int floors [[clamp(1, 3)]]; char roof[16]; }; Timber timber_def = {7.2f, 5.6f, 1, "thatch"};
+void build_timber(Kit *k, Timber *t) {
+    float L = t.length, W = t.width, y = 2.5f, J = .38f; u32 q = k.seed; k.box("house/stone", 0, 0, L, W, y + 1.2f, -1.2f); k.box("wood/dark", -L * .18f, W / 2 + .03f, 1.05f, .08f, 2.05f, 0); for (int i : 0..2) { float x = L * (i ? .32f : .10f); k.box("house/glass", x, W / 2 + .02f, .75f, .05f, .8f, 1.0f); k.box("wood/dark", x, W / 2 + .05f, .95f, .07f, .10f, .9f); k.box("wood/dark", x, W / 2 + .05f, .95f, .07f, .10f, 1.8f); }
+    for (int f : 0..t.floors) {
+        L += J * 2; W += J * 2; float h = 2.45f; k.box("house/lime", 0, 0, L, W, h, y); if (k.has(.3f)) for (int i : 0..(int)(L / .6f)) k.box("wood/dark", -L / 2 + .3f + .6f * i, 0, .16f, W + .06f, .18f, y - .10f);
+        for (int s : 0..4) { float a = PI / 2 * s, l = s & 1 ? W : L, d = s & 1 ? L : W; vec3 x = vec3(cosf(a), 0, -sinf(a)), z = vec3(sinf(a), 0, cosf(a)) * (d / 2 + .02f); int n = (int)(l / 1.15f); vec3 at(vec3 x, vec3 z, float u) { return x * u + z; }
+            for (int i : 0..=n) { vec3 p = at(x, z, l * ((float)i / n - .5f) * .975f); k.box("wood/dark", p.x, p.z, .20f, .10f, h, y, a); } for (float r : (float[]){0, 1.05f, h - .20f}) k.box("wood/dark", z.x, z.z, l + .06f, .11f, .20f, y + r, a);
+            if (k.has(.3f)) for (int i : 0..n) { float u0 = l * ((float)i / n - .5f) * .975f, u1 = l * ((float)(i + 1) / n - .5f) * .975f; vec3 o = z * (1 + .04f / (d / 2)); float r = rnd(q, (u32)(f * 40 + s * 9 + i)); if (r < .34f) { vec3 p = at(x, z, (u0 + u1) / 2); k.box("house/glass", p.x, p.z, u1 - u0 - .26f, .06f, .95f, y + 1.25f, a); k.box("wood/dark", p.x, p.z, .06f, .09f, .95f, y + 1.25f, a); }
+                else if (r < .72f) { float w = .09f; bool flip = r < .53f; vec3 A = at(x, o, flip ? u0 : u1) + vec3(0, y + .15f, 0), B = at(x, o, flip ? u1 : u0) + vec3(0, y + (i == 0 || i == n - 1 ? h - .2f : 1.10f), 0), e = (B - A).cross(z.norm()).norm() * w; if (e.y > 0) e = e * -1; vec3 a0 = A + e, b0 = B + e, c0 = B - e, d0 = A - e; if ((b0 - a0).cross(d0 - a0).dot(z) < 0) k.quad("wood/dark", d0, c0, b0, a0); else k.quad("wood/dark", a0, b0, c0, d0); } } }
+        y += h;
+    }
+    gable(k, t.roof, "house/lime", L, W, y, W * .72f, .40f); k.box("house/stone", L * .30f, -W * .12f, .9f, .9f, W * .72f + 1.0f, y - .4f); k.foot = L / 2;
+}
+// the light at the end of the land
+struct Lighthouse { float height [[clamp(8, 40)]]; }; Lighthouse lighthouse_def = {19};
+void build_lighthouse(Kit *k, Lighthouse *t) {
+    float H = t.height; int n = k.seg(28, 9); vec2 base[4] = {vec2(4.3f, -2.0f), vec2(4.0f, .9f), vec2(3.5f, 1.1f), vec2(3.4f, 1.1f)}; turned(k, WALL, base, 4, 0, 0, 0, n); vec2 b2[2] = {vec2(3.9f, 1.05f), vec2(.1f, 1.05f)}; turned(k, "house/step", b2, 2, 0, 0, 0, n);
+    float r_at(float y, float H) { return mixf(2.9f, 1.75f, powf(y / H, .8f)); } int bands = 5; for (int b : 0..bands) { vec2 pr[4]; for (int i : 0..4) { float y = 1 + (H - 1) * ((float)b + (float)i / 3) / bands; pr[i] = vec2(r_at(y, H), y); } turned(k, b & 1 ? "paint/red" : "castle/lime", pr, 4, 0, 0, 0, n); }
+    vec2 gal[5] = {vec2(1.7f, -.5f), vec2(2.5f, 0), vec2(2.5f, .16f), vec2(2.5f, .16f), vec2(.1f, .16f)}; turned(k, PALE, gal, 5, 0, 0, H, n); int posts = k.has(.3f) ? 14 : 6; for (int i : 0..posts) { float a = 2 * PI * i / posts; k.box("metal/cast_iron", 2.4f * cosf(a), 2.4f * sinf(a), .05f, .05f, 1.0f, H + .16f); } for (int r : 0..2) { vec2 rail[4] = {vec2(2.36f, 0), vec2(2.44f, 0), vec2(2.44f, .05f), vec2(2.36f, .05f)}; k.lathe("metal/cast_iron", rail, 4, 0, 0, H + .65f + .48f * r, n); }
+    vec2 lamp[2] = {vec2(1.15f, 0), vec2(1.15f, 1.9f)}; k.lathe("house/glass", lamp, 2, 0, 0, H + .16f, n); vec2 foot[3] = {vec2(1.25f, 0), vec2(1.25f, .45f), vec2(1.1f, .5f)}; k.lathe("paint/red", foot, 3, 0, 0, H + .16f, n); for (int i : 0..8) { float a = 2 * PI * i / 8; k.box("metal/cast_iron", 1.17f * cosf(a), 1.17f * sinf(a), .07f, .07f, 1.9f, H + .16f, -a); }
+    vec2 cap[5] = {vec2(1.45f, 0), vec2(1.2f, .35f), vec2(.7f, .8f), vec2(.15f, 1.05f), vec2(.02f, 1.7f)}; k.lathe("paint/red", cap, 5, 0, 0, H + 2.05f, n); for (int i : 0..4) window(k, vec3(sinf(.4f + 1.4f * i) * (r_at(3.2f + 3.8f * i, H) - .03f), 3.2f + 3.8f * i, cosf(.4f + 1.4f * i) * (r_at(3.2f + 3.8f * i, H) - .03f)), .4f + 1.4f * i, .55f, 1.0f, false); k.box("wood/door", 0, 2.93f, 1.0f, .2f, 2.1f, 1.05f); for (int i : 0..4) k.box("house/step", 0, 4.05f + .35f * i, 1.8f, .36f, 3.05f - .27f * (i + 1), -2); k.foot = 4;
+}
+// how it was done then (about 1200: Hook Head in Ireland, the Lanterna of Genoa): a thick stone tower that narrows, a platform on corbels, and on it an open fire of wood in an iron basket; the wood is stacked at its foot under a lean-to.
+// The flames are the renderer's (src/fire.c)
+struct Beacon { float height [[clamp(5, 26)]]; float radius [[clamp(2, 6)]]; }; Beacon beacon_def = {13.5f, 3.9f};
+void build_beacon(Kit *k, Beacon *t) {
+    course = .52f; foot_y = -2; float H = t.height, R = t.radius, r1 = R * .80f; int n = k.seg(36, 10); u32 q = k.seed;
+    float r_at(float y, float H, float R) { return mixf(R, R * .80f, y / H); } vec2 pr[9]; for (int i : 0..9) { float y = -2 + (H + 2) * (float)i / 8; pr[i] = vec2(r_at(fmaxf(y, 0), H, R) + (i == 0 ? .5f : i == 1 ? .25f : 0), y); } turned(k, WALL, pr, 9, 0, 0, 0, n);
+    for (int b : 1..3) { float y = H * .33f * b, r = r_at(y, H, R); vec2 band[4] = {vec2(r - .02f, -.14f), vec2(r + .14f, -.08f), vec2(r + .14f, .10f), vec2(r - .02f, .22f)}; turned(k, PALE, band, 4, 0, 0, y, n); }
+    Line top = {vec3(0, 0, 0), vec3(1, 0, 0), r1, 2 * PI * r1, .8f}, p = {vec3(0, 0, 0), vec3(1, 0, 0), r1 + .55f, 2 * PI * (r1 + .55f), .50f}; corbels(k, &top, H - .52f, .56f, (int)(r1 * 6)); vec2 ring[2] = {vec2(r1 - .1f, 0), vec2(r1 + .55f, 0)}; turned(k, PALE, ring, 2, 0, 0, H - .22f, n); teeth(k, &p, H - .24f, .75f, 1.45f, 2 * PI * (r1 + .55f) / (2 * (float)k.seg(11, 6)), q, .22f);
+    vec2 fl[2] = {vec2(r1 + .1f, 0), vec2(.01f, 0)}; turned(k, "stone/dark", fl, 2, 0, 0, H, n);
+    vec2 hearth[4] = {vec2(1.55f, 0), vec2(1.50f, .55f), vec2(1.0f, .60f), vec2(.02f, .60f)}; turned(k, "stone/dark", hearth, 4, 0, 0, H, k.seg(14, 7));      // the fire's place, and its basket
+    const char *m = "metal/cast_iron"; for (int r : 0..3) { float y = H + .75f + .42f * r, Q = 1.02f + .13f * r; vec2 g[4] = {vec2(Q - .03f, 0), vec2(Q + .03f, 0), vec2(Q + .03f, .07f), vec2(Q - .03f, .07f)}; k.lathe(m, g, 4, 0, 0, y, k.seg(18, 8)); }
+    if (k.has(.3f)) for (int i : 0..14) { float a = 2 * PI * i / 14; Ring b[3] = {Ring(vec3(cosf(a) * .95f, H + .55f, sinf(a) * .95f), .028f, 0), Ring(vec3(cosf(a) * 1.05f, H + .95f, sinf(a) * 1.05f), .026f, 0), Ring(vec3(cosf(a) * 1.36f, H + 1.95f, sinf(a) * 1.36f), .016f, 0)}; k.tube(m, b, 3, 5); }
+    for (int i : 0..9) { float a = 2 * PI * rnd(q, 60 + (u32)i), l = between(q, 80 + (u32)i, .5f, .85f), y = H + .75f + .10f * i; Ring b[2] = {Ring(vec3(-cosf(a) * l, y, -sinf(a) * l), .11f, 0), Ring(vec3(cosf(a) * l, y + .12f, sinf(a) * l), .09f, 0)}; k.tube("wood/dark", b, 2, 6, true); }
+    for (int i : 0..5) { float a = .5f + 1.35f * i, y = 2.6f + (H - 6) * (float)i / 4, r = r_at(y, H, R) - .04f; window(k, vec3(sinf(a) * r, y, cosf(a) * r), a, .42f, .95f, false); }
+    k.box("wood/door", 0, R - .06f, 1.05f, .2f, 2.1f, .95f); k.box(PALE, 0, R - .02f, 1.7f, .26f, .30f, 3.05f); for (int s : 0..2) k.box(PALE, s ? .70f : -.70f, R - .02f, .30f, .26f, 2.15f, .9f); for (int i : 0..4) k.box("house/step", 0, R + .35f + .34f * i, 1.7f, .36f, 2.9f - .25f * (i + 1), -2);
+    float X = -R - 1.0f; k.quad("thatch", vec3(X - .9f, 1.7f, 1.7f), vec3(X + 1.25f, 2.9f, 1.7f), vec3(X + 1.25f, 2.9f, -1.7f), vec3(X - .9f, 1.7f, -1.7f)); k.quad("wood/dark", vec3(X - .9f, 1.68f, -1.7f), vec3(X + 1.25f, 2.88f, -1.7f), vec3(X + 1.25f, 2.88f, 1.7f), vec3(X - .9f, 1.68f, 1.7f)); for (int s : 0..2) k.box("wood/weathered", X - .75f, s ? 1.5f : -1.5f, .16f, .16f, 2.6f, -.9f);
+    for (int j : 0..5) for (int i : 0..(k.has(.3f) ? 9 : 4)) { float z = -1.25f + 2.5f * ((float)i + .5f * (j & 1)) / 9, y = .10f + .19f * j; Ring b[2] = {Ring(vec3(X - .55f, y, z), .115f, 0), Ring(vec3(X + .60f, y, z + .02f), .115f, 0)}; k.tube("wood/weathered", b, 2, 6, true); } foot_y = -.9f; k.foot = R;
+}
+// of wood: four legs, a floor with a rail, a roof: where a wall of stone was too much trouble
+struct Watch { float height [[clamp(3, 14)]]; }; Watch watch_def = {7};
+void build_watch(Kit *k, Watch *t) {
+    float H = t.height, a = 1.7f, b = 1.25f; for (int c : 0..4) { float x = c & 1 ? 1 : -1, z = c & 2 ? 1 : -1; Ring p[2] = {Ring(vec3(x * a, -.8f, z * a), .15f, 0), Ring(vec3(x * b, H + 2.2f, z * b), .11f, 0)}; k.tube("wood/weathered", p, 2, 6, true); }
+    for (int s : 0..4) { float g = PI / 2 * s; vec3 x = vec3(cosf(g), 0, -sinf(g)), z = vec3(sinf(g), 0, cosf(g)); for (int l : 0..2) { float y0 = H * (l ? .5f : .06f), y1 = H * (l ? .95f : .48f), r0 = mixf(a, b, y0 / (H + 2.2f)), r1 = mixf(a, b, y1 / (H + 2.2f)); for (int e : 0..2) { float f = e ? 1 : -1; vec3 A = x * (f * r0) + z * r0, B = x * (-f * r1) + z * r1; A.y = y0; B.y = y1; Ring p[2] = {Ring(A, .06f, 0), Ring(B, .06f, 0)}; k.tube("wood/weathered", p, 2, 5); } } vec3 p = z * 1.55f; k.box("wood/pale", p.x, p.z, 3.2f, .06f, .95f, H + .1f, g); }
+    k.box("wood/weathered", 0, 0, 3.3f, 3.3f, .12f, H); for (int s : 0..4) { float g = PI / 2 * s; vec3 x = vec3(cosf(g), 0, -sinf(g)), z = vec3(sinf(g), 0, cosf(g)), u = vec3(0, H + 2.1f, 0), c = vec3(0, H + 3.7f, 0); vec3 A = x * -1.9f + z * 1.9f + u, B = x * 1.9f + z * 1.9f + u; k.quad("thatch", A, B, c, c); k.quad("wood/dark", B, A, c, c); }
+    for (int i : 0..(int)(H / .35f)) k.box("wood/pale", 0, 1.55f - .30f * i * .35f / H, .55f, .06f, .06f, .3f + .35f * i); k.foot = a;
+}
+int main() {
+    recipe("castle/rampart", "a piece of a castle's wall, along x, its outside toward +z", rampart_def, build_rampart); recipe("castle/tower", "a round tower", tower_def, build_tower); preset("roofed", "{roof: true, height: 12.5}"); recipe("castle/gate", "a gatehouse, its front toward +z", gate_def, build_gatehouse);
+    recipe("castle/donjon", "the great tower", donjon_def, build_donjon); recipe("castle/hall", "a stone hall, its ridge along x, its door toward +z", hall_def, build_hall); recipe("castle/timber", "a timbered house, its front toward +z", timber_def, build_timber); preset("tall", "{floors: 2, length: 5.4, width: 5, roof: 'slate'}"); preset("long", "{length: 9.5, roof: 'roof'}");
+    recipe("castle/lighthouse", "a lighthouse", lighthouse_def, build_lighthouse); recipe("castle/beacon", "a stone tower with an open fire on top, for ships", beacon_def, build_beacon); recipe("castle/watch", "a wooden watchtower", watch_def, build_watch);
+}

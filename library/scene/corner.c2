@@ -1,0 +1,42 @@
+// scene/corner: a small piece of street to see the recipes together: a road, a kerb, a sidewalk with its trees, benches and posts, and a strip of ground with boulders. The first test of the chain
+// recipe -> .glb -> gpu2.   c2 -Ilibrary library/scene/corner.c2 assets/corner.glb [detail]
+#import "core/kit"
+#import "core/glb"
+#import "street/hydrant"
+#import "street/bollard"
+#import "street/bench"
+#import "street/tree_pit"
+#import "nature/rock"
+#import "vegetation/tree"
+
+int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "list")) { recipes_list(); return 0; }
+    const char *out = argc > 1 ? argv[1] : "assets/corner.glb";
+    float detail = argc > 2 ? (float)atof(argv[2]) : 1, W = 34, y = .15f;          // y: the sidewalk's height, a kerb of 15 cm
+    Scene s = {};
+    Kit g = {}; g.detail = 1;
+    g.quad("asphalt", vec3(-W / 2, 0, 11), vec3(W / 2, 0, 11), vec3(W / 2, 0, 4), vec3(-W / 2, 0, 4));
+    g.quad("paint/white", vec3(-W / 2, .004, 7.6), vec3(W / 2, .004, 7.6), vec3(W / 2, .004, 7.48), vec3(-W / 2, .004, 7.48));
+    g.box("concrete", 0, 3.92, W, .16, y, bevel: .02);
+    g.quad("paving", vec3(-W / 2, y, 3.84), vec3(W / 2, y, 3.84), vec3(W / 2, y, -2.2), vec3(-W / 2, y, -2.2));
+    g.box("concrete", 0, -2.3, W, .2, y + .06f, bevel: .02);
+    g.quad("soil", vec3(-W / 2, y - .02f, -2.4), vec3(W / 2, y - .02f, -2.4), vec3(W / 2, y - .02f, -10), vec3(-W / 2, y - .02f, -10));
+    g.quad("concrete", vec3(-W / 2, 0, 11), vec3(-W / 2, -.4, 11), vec3(W / 2, -.4, 11), vec3(W / 2, 0, 11));
+    s.kit(g, vec3(0, 0, 0));
+    // the street's trees: one species, one age, a crown's width apart: the city plants them together
+    for (int i : 0..3) {
+        float x = -10 + 10 * i;
+        s.place("street/tree_pit", x, 2.6, detail: detail, y: y);
+        s.place(f"vegetation/tree:plane#{i + 1}", x, 2.6, yaw: i * 2, detail: detail, y: y);
+    }
+    s.place("vegetation/tree:pin_oak#5", -8, -7, detail: detail, y: y - .02f);
+    s.place("vegetation/tree:linden#2", 3, -7.5, detail: detail, y: y - .02f);
+    s.place("vegetation/tree:autumn#4{species: 'honey_locust'}", 12, -6.5, detail: detail, y: y - .02f);
+    s.place("street/hydrant", 5.2, 3.3, yaw: -PI / 2, detail: detail, y: y); s.place("street/hydrant:yellow#2", -14.5, 3.3, yaw: -PI / 2, detail: detail, y: y);
+    s.place("street/bench#1", -4.5, -1.2, yaw: -PI / 2, detail: detail, y: y); s.place("street/bench:arms#2", 1.2, -1.2, yaw: -PI / 2, detail: detail, y: y); s.place("street/bench:long#3", 8, -1.2, yaw: -PI / 2, detail: detail, y: y);
+    s.place("street/bollard#1", -5.2, 3.45, yaw: PI / 2, detail: detail, y: y); s.place("street/bollard:sphere#1", 14, 2.4, yaw: PI / 2, detail: detail, y: y);
+    const char *rock[] = {"nature/rock:big#1", "nature/rock#2", "nature/rock#3", "nature/rock:small#4", "nature/rock:river#5"};
+    float at[][3] = {{-3.2, -5.2, 0}, {-1.4, -4.2, 1}, {6.4, -4.4, 2}, {-.6, -3.4, 3}, {8.6, -5.6, 4}, {-12.5, -4.0, 1}, {5.6, -3.4, 3}, {-4.8, -3.5, 3}, {13.6, -3.6, 2}, {10.0, -3.3, 3}};
+    for (int i : 0..countof(at)) s.place(rock[(int)at[i][2]], at[i][0], at[i][1], yaw: i * 1.7f, detail: detail, y: y - .02f);
+    return s.save(out) ? 0 : 1;
+}

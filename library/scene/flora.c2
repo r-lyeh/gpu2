@@ -1,0 +1,332 @@
+// scene/flora: the plants the terrain grows (src/flora.c places them): each recipe as a near mesh, a light mesh and eight pictures of it from around for far away, with the shade inside its crown baked in.
+//   c2 -Ilibrary library/scene/flora.c2 assets/flora.bin [pictures.ppm]
+// The file (little endian): "FLR1", counts, the plants, vertices, indices, the tiles, the pictures. See Head and Plant below; src/flora.c reads it.
+#import "core/kit"
+#import "core/material"
+#import "vegetation/tree"
+#import "vegetation/conifer"
+#import "vegetation/fern"
+#import "vegetation/floor"
+#import "vegetation/shore"
+#import "life/deer"
+#import "vegetation/deadwood"
+#import "vegetation/oldwood"
+#import "farm/yard"
+#import "farm/house"
+#import "farm/ruin"
+#import "farm/shore"
+#import "castle/fort"
+#import "farm/fire"
+
+struct Entry { const char *name, *ref; float near, light; int kind; };                 // near, light: the detail of the two meshes; kind: 0 broadleaf, 1 conifer, 2 bush, 3 undergrowth and what lies on the ground (seen near only: no pictures, and so at the end of the list, but for the ferns)
+Entry list[] = {
+    {"oak a",    "vegetation/tree:oak#3",          .4f, .1f, 0},
+    {"oak b",    "vegetation/tree:oak#8",          .4f, .1f, 0},
+    {"beech a",  "vegetation/tree:beech#2",        .4f, .1f, 0},
+    {"beech b",  "vegetation/tree:beech#5",        .4f, .1f, 0},
+    {"birch a",  "vegetation/tree:birch#1",        .4f, .1f, 0},
+    {"birch b",  "vegetation/tree:birch#4",        .4f, .1f, 0},
+    {"spruce a", "vegetation/conifer:spruce#1",    .8f, .1f, 1},
+    {"spruce b", "vegetation/conifer:slim#2",      .8f, .1f, 1},
+    {"spruce c", "vegetation/conifer:young#3",     .8f, .1f, 1},
+    {"pine a",   "vegetation/tree:pine#2",         .4f, .1f, 1},
+    {"pine b",   "vegetation/tree:pine#6",         .4f, .1f, 1},
+    {"hazel",    "vegetation/shrub#1",              .4f, .1f, 2},
+    {"bramble",  "vegetation/shrub:bramble#2",   .4f, .1f, 2},
+    {"broom",    "vegetation/shrub:broom#3", .4f, .1f, 2},
+    {"fern a",   "vegetation/fern#1",              .6f, .1f, 3},
+    {"fern b",   "vegetation/fern:tall#2",         .6f, .1f, 3},
+    // the same trees at other times of the year (src/flora.c puts these in their place): in winter, a little finer because their wood is what is seen; in blossom
+    {"winter oak a",   "vegetation/tree:oak#3{look: 'bare'}",     .5f, .1f, 0},
+    {"winter oak b",   "vegetation/tree:oak#8{look: 'bare'}",     .5f, .1f, 0},
+    {"winter beech a", "vegetation/tree:beech#2{look: 'bare'}",   .5f, .1f, 0},
+    {"winter beech b", "vegetation/tree:beech#5{look: 'bare'}",   .5f, .1f, 0},
+    {"winter birch a", "vegetation/tree:birch#1{look: 'bare'}",   .5f, .1f, 0},
+    {"winter birch b", "vegetation/tree:birch#4{look: 'bare'}",   .5f, .1f, 0},
+    {"winter hazel",   "vegetation/shrub#1{look: 'bare'}",         .5f, .1f, 2},
+    {"bloom white",    "vegetation/tree:beech#7{height: 9, look: 'white'}", .4f, .1f, 0},      // a wild cherry
+    {"bloom pink",     "vegetation/tree:oak#9{height: 6, look: 'pink'}",    .4f, .1f, 0},      // a crab apple
+    {"bloom bush",     "vegetation/shrub:hawthorn#4{look: 'white'}", .4f, .1f, 2},    // hawthorn, blackthorn
+    // more individuals of each kind: old ones, young ones, ones that lean, a beech of the thick wood, birches from one stump (src/flora.c, fl__kin, says where each stands)
+    {"oak c",    "vegetation/tree:oak#11{age: 'old', lean: .20, dead: .30}",         .4f, .1f, 0},      // an old one, half its top bare
+    {"oak d",    "vegetation/tree:oak#14{age: 'young', height: 8}",                  .4f, .1f, 0},
+    {"beech c",  "vegetation/tree:beech#9{age: 'old', height: 20, clear: 1.7}",      .4f, .1f, 0},      // from the thick wood: a long clear trunk
+    {"beech d",  "vegetation/tree:beech#12{age: 'young', height: 8.5}",              .4f, .1f, 0},
+    {"birch c",  "vegetation/tree:birch#7{stems: 2, clear: 1.5}",                                .4f, .1f, 0},
+    {"birch d",  "vegetation/tree:birch#9{age: 'young', lean: .16}",                 .4f, .1f, 0},
+    {"spruce d", "vegetation/conifer:tall#5",                                        .8f, .1f, 1},
+    {"spruce e", "vegetation/conifer#6{height: 15, spread: .15, skirt: .30, droop: .45}", .8f, .1f, 1},      // it stood in the dark: bare a third of the way up
+    {"pine c",   "vegetation/tree:pine#9{age: 'old', lean: .34}",                    .4f, .1f, 1},
+    {"hazel b",  "vegetation/shrub#5{height: 3.3, wide: .8}",                        .4f, .1f, 2},
+    {"winter oak c",   "vegetation/tree:oak#11{age: 'old', lean: .20, dead: .30, look: 'bare'}",    .5f, .1f, 0},
+    {"winter oak d",   "vegetation/tree:oak#14{age: 'young', height: 8, look: 'bare'}",             .5f, .1f, 0},
+    {"winter beech c", "vegetation/tree:beech#9{age: 'old', height: 20, clear: 1.7, look: 'bare'}", .5f, .1f, 0},
+    {"winter beech d", "vegetation/tree:beech#12{age: 'young', height: 8.5, look: 'bare'}",         .5f, .1f, 0},
+    {"winter birch c", "vegetation/tree:birch#7{stems: 2, clear: 1.5, look: 'bare'}",                           .5f, .1f, 0},
+    {"winter birch d", "vegetation/tree:birch#9{age: 'young', lean: .16, look: 'bare'}",            .5f, .1f, 0},
+    {"winter hazel b", "vegetation/shrub#5{height: 3.3, wide: .8, look: 'bare'}",                   .5f, .1f, 2},
+    {"bramble b", "vegetation/shrub:bramble#7{height: .8, wide: 1.25}",              .4f, .1f, 2},
+    {"hawthorn", "vegetation/shrub:hawthorn#6",                                      .4f, .1f, 2},
+    {"winter hawthorn", "vegetation/shrub:hawthorn#6{look: 'bare'}",               .5f, .1f, 2},
+    {"alder a",    "vegetation/tree:alder#3",        .4f, .1f, 0},      // by the water
+    {"alder b",    "vegetation/tree:alder#8{stems: 2}", .4f, .1f, 0},
+    {"winter alder a", "vegetation/tree:alder#3{look: 'bare'}", .5f, .1f, 0},
+    {"winter alder b", "vegetation/tree:alder#8{stems: 2, look: 'bare'}", .5f, .1f, 0},
+    {"great oak",          "vegetation/tree:oak#31{age: 'old', height: 24, girth: 2.3, dead: .22}",                .4f, .1f, 0},      // the old forest (src/flora.c, fl_old): four hundred years old
+    {"great beech",        "vegetation/tree:beech#35{age: 'old', height: 29, girth: 1.9, clear: 1.35}",              .4f, .1f, 0},
+    {"winter great oak",   "vegetation/tree:oak#31{age: 'old', height: 24, girth: 2.3, dead: .22, look: 'bare'}",   .5f, .1f, 0},
+    {"winter great beech", "vegetation/tree:beech#35{age: 'old', height: 29, girth: 1.9, clear: 1.35, look: 'bare'}", .5f, .1f, 0},
+    {"log a",      "vegetation/log#1",              .5f, .15f, 3},
+    {"log b",      "vegetation/log#4{length: 3.4, r: .15}", .5f, .15f, 3},
+    {"stump",      "vegetation/stump#1",            .5f, .15f, 3},
+    {"litter a",   "vegetation/litter#1",           .5f, .15f, 3},
+    {"litter b",   "vegetation/litter#2",           .5f, .15f, 3},
+    {"needles",    "vegetation/litter:needles#3",   .5f, .15f, 3},
+    {"agaric",     "vegetation/mushrooms:agaric#1", .6f, .15f, 3},
+    {"bolete",     "vegetation/mushrooms#2",        .6f, .15f, 3},
+    {"foxglove",   "vegetation/foxglove#1",         .5f, .15f, 3},
+    {"driftwood a", "shore/driftwood#1",            .5f, .15f, 3},      // by the sea
+    {"driftwood b", "shore/driftwood#4{length: 1.5, r: .06, arms: 3}", .5f, .15f, 3},
+    {"shells",     "shore/shells#1",                .6f, .2f, 3},
+    {"starfish",   "shore/shells:star#2",           .6f, .2f, 3},
+    {"wrack",      "shore/wrack#1",                 .6f, .15f, 3},
+    {"marram",     "shore/marram#1",                .6f, .15f, 3},
+    {"kelp a",     "shore/kelp#1",                  .6f, .15f, 3},
+    {"kelp b",     "shore/kelp#2{height: 2.6, stems: 5}", .6f, .15f, 3},
+    {"reeds a",    "vegetation/reeds#1",            .5f, .15f, 3},
+    {"reeds b",    "vegetation/reeds#2{height: 1.3, stems: 12, r: .3}", .5f, .15f, 3},
+    {"lilies",     "vegetation/lilies#1",           .5f, .15f, 3},
+    {"deer a",     "life/deer#1",                   .55f, .2f, 3},
+    {"deer b",     "life/deer:look#2",              .55f, .2f, 3},
+    {"deer c",     "life/deer:buck#3",              .55f, .2f, 3},
+    {"thrown a",   "vegetation/windthrow#1",        .55f, .15f, 3},
+    {"thrown b",   "vegetation/windthrow#4{length: 8, r: .19}", .55f, .15f, 3},
+    {"snag a",     "vegetation/snag#1",             .55f, .15f, 3},
+    {"snag b",     "vegetation/snag#5{height: 3.2, r: .30}", .55f, .15f, 3},
+    {"branches",   "vegetation/branches#1",         .5f, .15f, 3},
+    {"sapling a",  "vegetation/tree:beech#21{age: 'sapling', height: 2.6}", .5f, .15f, 3},
+    {"sapling b",  "vegetation/conifer:young#22{height: 1.7}", .5f, .1f, 3},
+    {"wall a",     "farm/wall#1",                   .5f, .15f, 3},
+    {"wall b",     "farm/wall#2{height: 1.1}",      .5f, .15f, 3},
+    {"fence a",    "farm/fence#1",                  .5f, .15f, 3},
+    {"fence b",    "farm/fence:broken#2",           .5f, .15f, 3},
+    {"gate",       "farm/gate",                     .5f, .15f, 3},
+    {"barn",       "farm/barn#1",                   .6f, .15f, 3},
+    {"haycock",    "farm/haycock#1",                .5f, .15f, 3},
+    {"cottage a",  "farm/house#1",                  .6f, .15f, 3},
+    {"cottage b",  "farm/house:white#2",            .6f, .15f, 3},
+    {"cottage c",  "farm/house:small#3",            .6f, .15f, 3},
+    {"cottage d",  "farm/house#4{walls: 'house/lime', length: 12, windows: 3, chimneys: 2, shed: true}", .6f, .15f, 3},
+    {"chapel",     "farm/chapel#1",                 .6f, .15f, 3},
+    {"bridge",     "farm/bridge#1",                 .6f, .15f, 3},
+    {"well",       "farm/well#1",                   .6f, .15f, 3},
+    {"keep",       "farm/keep#1",                   .6f, .15f, 3},      // ruins
+    {"curtain a",  "farm/curtain#1",                .6f, .15f, 3},
+    {"curtain b",  "farm/curtain#3{h0: 5.4, h1: 3.6, arch: true}", .6f, .15f, 3},
+    {"croft",      "farm/croft#1",                  .6f, .15f, 3},
+    {"rubble",     "farm/rubble#1",                 .5f, .15f, 3},
+    {"menhir",     "farm/menhir#3",                 .6f, .2f, 3},
+    {"jetty",      "farm/jetty#1",                  .6f, .15f, 3},      // by the lake
+    {"boat",       "farm/boat#1",                   .6f, .15f, 3},
+    {"nets",       "farm/nets#1",                   .6f, .15f, 3},
+    {"rampart a",  "castle/rampart#2",              .6f, .15f, 3},      // a castle that is lived in
+    {"rampart b",  "castle/rampart#5",              .6f, .15f, 3},
+    {"tower a",    "castle/tower#1",                .6f, .15f, 3},
+    {"tower b",    "castle/tower:roofed#2",         .6f, .15f, 3},
+    {"gatehouse",  "castle/gate#1",                 .6f, .15f, 3},
+    {"donjon",     "castle/donjon#1",               .6f, .15f, 3},
+    {"hall",       "castle/hall#1",                 .6f, .15f, 3},
+    {"timber a",   "castle/timber#1",               .6f, .15f, 3},
+    {"timber b",   "castle/timber:tall#2",          .6f, .15f, 3},
+    {"timber c",   "castle/timber:long#3",          .6f, .15f, 3},
+    {"lighthouse", "castle/lighthouse#1",           .6f, .15f, 3},
+    {"watchtower", "castle/watch#1",                .6f, .15f, 3},
+    {"beacon",     "castle/beacon#1",               .6f, .15f, 3},
+    {"abbey a",    "farm/abbey#1",                  .6f, .15f, 3},      // more that nobody has cleared
+    {"abbey b",    "farm/abbey:east#2",             .6f, .15f, 3},
+    {"abbey c",    "farm/abbey:side#3",             .6f, .15f, 3},
+    {"pillar a",   "farm/pillar#1",                 .6f, .2f, 3},
+    {"pillar b",   "farm/pillar:whole#2",           .6f, .2f, 3},
+    {"stump",      "farm/keep#4{height: 6.2, radius: 3.3, left: .45}", .6f, .15f, 3},
+    {"stub",       "farm/curtain#5{h0: 2.6, h1: .7, length: 6}", .6f, .15f, 3},
+    {"blocks a",   "farm/blocks#1",                 .5f, .15f, 3},
+    {"blocks b",   "farm/blocks:drums#2",           .5f, .15f, 3},
+    {"campfire",   "farm/camp#1",                   .6f, .15f, 3},
+    {"brazier",    "farm/brazier#1",                .6f, .15f, 3},
+    {"thrown great", "vegetation/windthrow#9{length: 21, r: .56}", .55f, .15f, 3},      // the old forest's floor
+    {"thrown log",   "vegetation/greatlog#2",       .55f, .15f, 3},
+    {"snag hollow",  "vegetation/hulk#1",           .55f, .15f, 3},
+};
+enum { PICTURED = 54, TILE = 256, VIEWS = 16, PIC = 64, SS = 4 };
+struct Head { char magic[4]; u32 plants, vertices, indices, tiles, tile, views, pic; };
+struct Plant { char name[24]; float height, radius, cy, ry, rr; u32 kind, first[2], num[2], base[2]; };      // cy, ry, rr: the crown's middle, half height and radius (metres); radius: the picture's half width
+struct Vert { i16 p[4]; i8 n[4]; i16 uv[2]; u8 c[4]; };                                 // p: 1/1024 m, w: the wind's share; n.w: the shade (127 open sky); uv: 1/2048; c: colour (square root), a: the tile
+
+Material *tiles[32]; int ntiles;
+Tile *pixels[32];
+int tile_of(Material *m) {                                                              // roles with the same pattern share a tile: the colour is in the vertices
+    for (int i : 0..ntiles) if (tiles[i].pattern == m.pattern) return i;
+    tiles[ntiles] = m; Tile *t = malloc(sizeof(Tile)); *t = tile_make(m.pattern, m.rough, 0, 3.f, TILE); pixels[ntiles] = t;
+    return ntiles++;
+}
+bool leafy(Material *m) { return m.pattern == LEAVES || m.pattern == OAK || m.pattern == BEECH || m.pattern == BIRCHLEAF || m.pattern == NEEDLES || m.pattern == FERN || m.pattern == TWIGS || m.pattern == BLOSSOM || m.pattern == LITTER || m.pattern == BLADE || m.pattern == SPIKE; }
+
+// how a bark changes up its trunk: dark and damp at the foot; a birch's is black and cracked there; a pine's is grey brown below and fox red in the crown
+vec3 bark_at(Material *m, vec3 p, float H) {
+    if (strncmp(m.name, "bark/", 5)) return m.rgb;
+    float foot = 1 - smooth(-.05f, .75f, p.y + .18f * sinf(p.x * 9) * cosf(p.z * 8)); vec3 c = m.rgb;
+    if (m.pattern == BIRCH) return c * (1 - .80f * foot);
+    if (m.pattern == PINEBARK) c = vec3(.120f, .088f, .068f).mix(vec3(.330f, .150f, .066f), smooth(.22f, .60f, p.y / H));
+    return c * (1 - .38f * foot);
+}
+
+// the leaves as a cloud of density: how much of the sky a point in the crown still sees
+enum { G = 20 };
+struct Cloud { vec3 lo, sz; float d[G * G * G]; };
+void fill(Cloud *c, Kit *k) {
+    vec3 lo = vec3(1e9f, 1e9f, 1e9f), hi = vec3(-1e9f, -1e9f, -1e9f);
+    for (Mesh *m : k.mesh) for (Vtx *v : m.v) { lo = vec3(fminf(lo.x, v.p.x), fminf(lo.y, v.p.y), fminf(lo.z, v.p.z)); hi = vec3(fmaxf(hi.x, v.p.x), fmaxf(hi.y, v.p.y), fmaxf(hi.z, v.p.z)); }
+    c.lo = lo; c.sz = hi - lo; memset(c.d, 0, sizeof c.d);
+    vec3 cell = c.sz * (1.f / G); float vol = cell.x * cell.y * cell.z;
+    for (Mesh *m : k.mesh) {
+        if (!leafy(material(m.mat))) continue;
+        Pattern pt = material(m.mat).pattern; if (pt == LITTER || pt == SPIKE || !strcmp(m.mat, "lily") || !strcmp(m.mat, "petal/white")) continue;      // (flat on the ground: they shade nothing)
+        float thick = material(m.mat).pattern == TWIGS ? .07f : material(m.mat).pattern == BLOSSOM ? .20f : .30f;
+        for (int t = 0; t + 2 < (int)m.i.count(); t += 3) {
+            vec3 a = m.v[m.i[t]].p, b = m.v[m.i[t + 1]].p, e = m.v[m.i[t + 2]].p; float area = (b - a).cross(e - a).len() * .5f;
+            for (int s : 0..12) {
+                float u = rnd(777, (u32)(s * 2)), v = rnd(777, (u32)(s * 2 + 1)); if (u + v > 1) { u = 1 - u; v = 1 - v; }
+                vec3 p = a + (b - a) * u + (e - a) * v - lo;
+                int x = (int)(p.x / cell.x), y = (int)(p.y / cell.y), z = (int)(p.z / cell.z); if (x >= G) x = G - 1; if (y >= G) y = G - 1; if (z >= G) z = G - 1;
+                c.d[(z * G + y) * G + x] += area / 12 * thick / vol;                     // (a card is about half holes, and seen at a slant)
+            }
+        }
+    }
+}
+vec3 way[14]; float way_w[14], linear[256];              // the 14 directions of open() with their weights, and a tile's byte as light (once, in main: draw() runs on several threads)
+void tables() {
+    for (int i : 0..14) { float y = ((float)i + .5f) / 14 * 1.35f - .35f, r = sqrtf(fmaxf(1 - y * y, 0)), a = 2.39996f * i; way[i] = vec3(r * cosf(a), y, r * sinf(a)); way_w[i] = .5f + .5f * y; }
+    for (int i : 0..256) linear[i] = powf(i / 255.f, 2.2f) * 2.5f;
+}
+float open(Cloud *c, vec3 p) {                            // (most of the bake's time: it walks in cells of the grid, so a step is three additions)
+    float sum = 0, wsum = 0, step = c.sz.len() / 26; vec3 k = vec3(G / c.sz.x, G / c.sz.y, G / c.sz.z), q0 = vec3((p.x - c.lo.x) * k.x, (p.y - c.lo.y) * k.y, (p.z - c.lo.z) * k.z);
+    for (int i : 0..14) {
+        float dx = way[i].x * step * k.x, dy = way[i].y * step * k.y, dz = way[i].z * step * k.z, od = 0;
+        for (int s : 1..14) {
+            float x = q0.x + dx * s, y = q0.y + dy * s, z = q0.z + dz * s; if (!(x >= 0 && y >= 0 && z >= 0 && x < G && y < G && z < G)) break;
+            od += c.d[((int)z * G + (int)y) * G + (int)x];
+        }
+        sum += way_w[i] * expf(-od * step); wsum += way_w[i];
+    }
+    return sum / wsum;
+}
+
+struct Pixel { vec3 c, n, p; float o, a, z; };
+void draw(Pixel *px, int N, Kit *k, Cloud *cl, float ang, float half, float height, float el) {  // the plant from one side: straight on, or from `el` above (the picture then holds it whole: tree.vert has the same numbers)
+    float ca = cosf(ang), sa = sinf(ang), ce = cosf(el), se = sinf(el), hh = height * .5f * ce + half * se;
+    for (Mesh *m : k.mesh) {
+        Material *mt = material(m.mat); Tile *t = pixels[tile_of(mt)];
+        for (int f = 0; f + 2 < (int)m.i.count(); f += 3) {
+            Vtx *v[3]; float X[3], Y[3], Z[3];
+            for (int i : 0..3) { v[i] = &m.v[m.i[f + i]]; vec3 p = v[i].p; X[i] = ((p.x * ca + p.z * sa) / half * .5f + .5f) * N; float y = p.y - height * .5f, z = -p.x * sa + p.z * ca; Y[i] = (.5f - (y * ce - z * se) / hh * .5f) * N; Z[i] = z * ce + y * se; }
+            float A = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]); if (fabsf(A) < 1e-6f) continue;
+            int x0 = (int)fmaxf(floorf(fminf(X[0], fminf(X[1], X[2]))), 0), x1 = (int)fminf(ceilf(fmaxf(X[0], fmaxf(X[1], X[2]))), N - 1), y0 = (int)fmaxf(floorf(fminf(Y[0], fminf(Y[1], Y[2]))), 0), y1 = (int)fminf(ceilf(fmaxf(Y[0], fmaxf(Y[1], Y[2]))), N - 1);
+            for (int y : y0..=y1..1) for (int x : x0..=x1..1) {
+                float px_ = x + .5f, py = y + .5f, b1 = ((px_ - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (py - Y[0])) / A, b2 = ((X[1] - X[0]) * (py - Y[0]) - (px_ - X[0]) * (Y[1] - Y[0])) / A, b0 = 1 - b1 - b2;
+                if (b0 < 0 || b1 < 0 || b2 < 0) continue;
+                float z = Z[0] * b0 + Z[1] * b1 + Z[2] * b2; Pixel *o = &px[y * N + x]; if (o.a > 0 && z <= o.z) continue;      // (the eye is on the +z side)
+                float u = v[0].uv.x * b0 + v[1].uv.x * b1 + v[2].uv.x * b2, w = v[0].uv.y * b0 + v[1].uv.y * b1 + v[2].uv.y * b2;
+                if (!leafy(mt)) { u /= mt.tile; w /= mt.tile; }
+                int tx = (int)((u - floorf(u)) * TILE) % TILE, ty = (int)((w - floorf(w)) * TILE) % TILE; u8 *q = &t.rgba[(ty * TILE + tx) * 4];
+                if (q[3] < 128) continue; 
+                float s0 = linear[q[0]], s1 = linear[q[1]], s2 = linear[q[2]];
+                vec3 n = (v[0].n * b0 + v[1].n * b1 + v[2].n * b2).norm(), p = v[0].p * b0 + v[1].p * b1 + v[2].p * b2, base = bark_at(mt, p, height);
+                *o = Pixel(vec3(base.x * s0, base.y * s1, base.z * s2), vec3(n.x * ca + n.z * sa, n.y, -n.x * sa + n.z * ca), p, 0, 1, z);
+            }
+        }
+    }
+    for (int i : 0..N * N) if (px[i].a > 0) px[i].o = open(cl, px[i].p);            // (asked once for what is seen, not for all that was drawn over: most of the bake's time)
+}
+
+int main(int argc, char **argv) {
+    const char *path = argc > 1 ? argv[1] : "assets/flora.bin";
+    tables();
+    array(Vert) V = {}; array(u32) I = {}; array(Plant) P = {}; array(u8) A = {}, B = {};
+    for (int e : 0..countof(list)) {
+        Plant p = {}; snprintf(p.name, sizeof p.name, "%s", list[e].name); p.kind = (u32)list[e].kind;
+        Cloud cl = {}; Kit near = {};
+        for (int l : 0..2) {
+            Kit k = make_ref(list[e].ref, l ? list[e].light : list[e].near);
+            fill(&cl, &k);
+            if (!l) {
+                near = k;
+                float lo = 1e9f, hi = 0, rr = 0, rad = 0;
+                for (Mesh *m : k.mesh) for (Vtx *v : m.v) { float r = sqrtf(v.p.x * v.p.x + v.p.z * v.p.z); hi = fmaxf(hi, v.p.y); rad = fmaxf(rad, r); if (leafy(material(m.mat))) lo = fminf(lo, v.p.y); }
+                double s = 0, w = 0; for (Mesh *m : k.mesh) if (leafy(material(m.mat))) for (Vtx *v : m.v) { s += v.p.x * v.p.x + v.p.z * v.p.z; w++; }
+                rr = sqrtf((float)(s / w)) * 1.45f; p.height = hi; p.radius = rad; p.cy = (lo + hi) * .5f; p.ry = (hi - lo) * .5f; p.rr = rr;
+            }
+            p.first[l] = (u32)I.count(); p.base[l] = (u32)V.count(); u32 at = 0;
+            for (Mesh *m : k.mesh) {
+                Material *mt = material(m.mat); int ti = tile_of(mt);
+                int nv = (int)m.v.count(); float *seen = malloc(sizeof(float) * (nv + 1)), off = leafy(mt) ? .15f : .05f;
+                #pragma omp parallel for
+                for (int j : 0..nv) seen[j] = open(&cl, m.v[j].p + m.v[j].n * off);
+                for (int j : 0..nv) {
+                    Vtx *v = &m.v[j]; Vert o = {}; float U = leafy(mt) ? 1 : 1 / mt.tile, op = seen[j];
+                    o.p[0] = (i16)(v.p.x * 1024); o.p[1] = (i16)(v.p.y * 1024); o.p[2] = (i16)(v.p.z * 1024); o.p[3] = (i16)(sat(v.wind) * 32767);
+                    o.n[0] = (i8)(v.n.x * 127); o.n[1] = (i8)(v.n.y * 127); o.n[2] = (i8)(v.n.z * 127); o.n[3] = (i8)(sat(op) * 127);
+                    o.uv[0] = (i16)(v.uv.x * U * 2048); o.uv[1] = (i16)(fmodf(v.uv.y * U, 8) * 2048);
+                    vec3 base = bark_at(mt, v.p, p.height); o.c[0] = (u8)(sqrtf(base.x) * 255); o.c[1] = (u8)(sqrtf(base.y) * 255); o.c[2] = (u8)(sqrtf(base.z) * 255); o.c[3] = (u8)(ti + (leafy(mt) ? 128 : 0));
+                    V.push(o);
+                }
+                free(seen); for (u32 *i : m.i) I.push(*i + at);
+                at += (u32)m.v.count();
+            }
+            p.num[l] = (u32)I.count() - p.first[l];
+        }
+        if (e >= PICTURED) { P.push(p); printf("%-10s %5.1f m high, %4.1f m wide, %5u + %4u triangles\n", p.name, p.height, p.radius * 2, p.num[0] / 3, p.num[1] / 3); continue; }
+        fill(&cl, &near);
+        int N = PIC * SS; Pixel *views = calloc((size_t)VIEWS * N * N, sizeof(Pixel));
+        #pragma omp parallel for
+        for (int v : 0..VIEWS) draw(views + (size_t)v * N * N, N, &near, &cl, 2 * PI * (v & 7) / 8, p.radius, p.height, v > 7 ? PI / 4 : 0);
+        for (int v : 0..VIEWS) {
+            Pixel *px = views + (size_t)v * N * N;
+            static float cov[PIC * PIC]; static vec3 cc[PIC * PIC], nn[PIC * PIC]; static float oo[PIC * PIC];
+            for (int y : 0..PIC) for (int x : 0..PIC) {
+                vec3 c = {}, n = {}; float a = 0, o = 0;
+                for (int j : 0..SS) for (int i : 0..SS) { Pixel *q = &px[(y * SS + j) * N + x * SS + i]; if (q.a > 0) { c = c + q.c; n = n + q.n; o += q.o; a += 1; } }
+                int at = y * PIC + x; cov[at] = a / (SS * SS); if (a > 0) { c = c * (1 / a); o /= a; n = n.norm(); } cc[at] = c; nn[at] = n; oo[at] = o;
+            }
+            for (int pass : 0..6) for (int at : 0..PIC * PIC) {                          // the colours grow into the empty pixels around, so the edges take no black
+                if (oo[at] > 0) continue;
+                int x = at % PIC, y = at / PIC; vec3 c = {}, n = {}; float o = 0, w = 0;
+                for (int j : -1..=1) for (int i : -1..=1) { int X = x + i, Y = y + j; if (X < 0 || Y < 0 || X >= PIC || Y >= PIC) continue; int b = Y * PIC + X; if (oo[b] > 0) { c = c + cc[b]; n = n + nn[b]; o += oo[b]; w += 1; } }
+                if (w > 0) { cc[at] = c * (1 / w); nn[at] = n.norm(); oo[at] = o / w; }
+            }
+            for (int at : 0..PIC * PIC) {
+                A.push(srgb(cc[at].x)); A.push(srgb(cc[at].y)); A.push(srgb(cc[at].z)); A.push((u8)(cov[at] * 255 + .5f));
+                B.push((u8)(nn[at].x * 127 + 128)); B.push((u8)(nn[at].y * 127 + 128)); B.push((u8)(nn[at].z * 127 + 128)); B.push((u8)(sat(oo[at]) * 255));
+            }
+        }
+        free(views);
+        P.push(p);
+        printf("%-10s %5.1f m high, %4.1f m wide, %5u + %4u triangles\n", p.name, p.height, p.radius * 2, p.num[0] / 3, p.num[1] / 3);
+    }
+    FILE *f = fopen(path, "wb"); if (!f) { printf("can't write %s\n", path); return 1; }
+    Head h = {{'F', 'L', 'R', '1'}, (u32)P.count(), (u32)V.count(), (u32)I.count(), (u32)ntiles, TILE, VIEWS | PICTURED << 16, PIC};
+    fwrite(&h, sizeof h, 1, f); fwrite(P.data(), sizeof(Plant), P.count(), f); fwrite(V.data(), sizeof(Vert), V.count(), f); fwrite(I.data(), 4, I.count(), f);
+    for (int i : 0..ntiles) fwrite(pixels[i].rgba, 1, TILE * TILE * 4, f);
+    fwrite(A.data(), 1, A.count(), f); fwrite(B.data(), 1, B.count(), f);
+    printf("%s: %u plants, %u triangles, %d tiles, %.1f MB\n", path, h.plants, h.indices / 3, ntiles, ftell(f) / 1e6);
+    fclose(f);
+    if (argc > 3) for (int i : 0..ntiles) { FILE *g = fopen(f"{argv[3]}{i}.ppm", "wb"); fprintf(g, "P6\n%d %d\n255\n", TILE, TILE); for (int p : 0..TILE * TILE) { u8 *q = &pixels[i].rgba[p * 4]; u8 c[3] = {60, 80, 140}; if (q[3] > 127) memcpy(c, q, 3); fwrite(c, 1, 3, g); } fclose(g); }      // (and the tiles)
+    if (argc > 2) {                                                                     // the pictures in one sheet, to look at
+        FILE *g = fopen(argv[2], "wb"); int W = PIC * VIEWS, Hh = PIC * PICTURED; fprintf(g, "P6\n%d %d\n255\n", W * 2, Hh);
+        for (int y : 0..Hh) for (int s : 0..2) for (int x : 0..W) {
+            size_t at = ((size_t)(y / PIC * VIEWS + x / PIC) * PIC * PIC + (size_t)(y % PIC * PIC + x % PIC)) * 4; u8 *q = s ? B.data() + at : A.data() + at; u8 c[3] = {q[0], q[1], q[2]}; if (A[at + 3] < 100) { c[0] = 110; c[1] = 130; c[2] = 160; } else if (s) c[0] = c[1] = c[2] = q[3];
+            fwrite(c, 1, 3, g);
+        }
+        fclose(g);
+    }
+    return 0;
+}

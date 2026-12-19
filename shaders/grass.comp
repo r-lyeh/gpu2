@@ -1,0 +1,190 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "cloud.glsl"
+// grass.comp: which tufts of grass there are, once a frame (src/gpu.c r__grass). One thread per cell of a ring's grid (snapped to the cell, so the grass stays where it is): a hash says whether and where a
+// tuft stands in it, the height texture and the virtual texture whether it can grow there. What is out of the view is dropped; the rest is written to a list with all that its blades have in common (its
+// place, colour, sun, sky and wind), and the indirect draws of veg.vert, which only has to bend the blades, count them.
+//@msl 0 0 0 0 0
+//@msl 0 1 0 1 1
+//@msl 0 2 0 2 2
+//@msl 0 3 0 3 3
+//@msl 1 0 1 0 0
+//@msl 1 1 2 0 0
+//@msl 2 0 0 0 0
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) uniform sampler2D s_hm;
+layout(set = 0, binding = 1) uniform sampler2DArray s_vt;
+layout(set = 0, binding = 2) uniform sampler2DArray s_sky;      // how much of the sky the ground sees (vt_bake.frag)
+layout(set = 0, binding = 3) uniform sampler2D s_base;
+layout(set = 0, binding = 4) uniform sampler2D s_base2;
+struct Tuft { vec4 p; uvec4 q; };                               // p: xyz, w: its size (0..1); q: its number, its colour (square root) and the sun's shadow, the sky, the clouds, the flower and the ring, the wind's push
+layout(std430, set = 1, binding = 0) buffer I { Tuft tuft[]; };
+layout(std430, set = 1, binding = 1) buffer A { uint args[]; }; // two plain indirect draws: the tufts', the cards'
+layout(set = 2, binding = 0) uniform V {
+    mat4 view_proj;
+    vec4 cam;               // xyz, w: the fog's density
+    vec4 hp;                // hmin, hrange, the height window's size, w: how many flowers
+    vec4 wd;                // x: time (s), y: density scale (the planner), z: tree line (m), w: the grass's height
+    vec4 wind;              // xy: the direction it blows toward (unit), z: strength (0: still, 1: a breeze, 2: a storm), w: the fog's falloff with altitude
+    vec4 k;                 // radius, cell, density (0..1), x: 1 when a model stands on the terrain
+    vec4 lv[8];             // the virtual texture's levels (see terrain.frag; [6], [7]: the model's bounds)
+    vec4 cells;             // per ring: its cell (m)
+    vec4 blades;            // per ring: the blades across a card (0: tufts)
+    vec4 cl;                // the clouds (cloud.glsl)
+    vec4 cl2;
+    vec4 sunv;              // xyz: where the sun's light goes, w: 1 to cull the grass outside the view
+    vec4 rk;                // the rocks (scatter.comp): x density (0: none), y their cell (m), z: the most tufts, w: how much snow lies; the grass and the bushes do not grow under one
+    vec4 ring;              // the ring being made (grass.comp): x: where it starts to fade in (m), y: where it is full (the ring inside's outer radius, 0 for the first ring), z: the last ring's outer radius (the blades shrink toward it), w: the ring's number. Drawing (veg.vert): x: the list's first tuft, y: 1 for cards
+    vec4 ring_dt;           // x: seconds since the last frame (0: nothing to tell of how things moved); y: 1 / the side of the near ground's grid (m), z: how far that reaches (0: none there)
+    vec4 outer;             // the near ground's second grid: 1 / its side, how far it reaches (0: there is none)
+} v;
+#define MAX_T uint(v.rk.z)                                      // = gr_tufts, gr_cards in src/gpu.c
+#define MAX_C (MAX_T / 3u * 2u)
+
+const float TAU = 6.2831853;
+uint hash(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
+float h01(uint x) { return float(hash(x) & 0xffffffu) / 16777216.0; }
+uint ih(ivec2 c, uint salt) { return hash(uint(c.x) * 0x9E3779B1u ^ hash(uint(c.y) + salt * 0x85ebca6bu)); }
+float vnoise(vec2 p, uint salt) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    ivec2 c = ivec2(i);
+    return mix(mix(h01(ih(c, salt)), h01(ih(c + ivec2(1, 0), salt)), f.x), mix(h01(ih(c + ivec2(0, 1), salt)), h01(ih(c + ivec2(1, 1), salt)), f.x), f.y);
+}
+
+float height(vec2 xz) { return v.hp.x + v.hp.y * textureLod(s_hm, (xz + 0.5 * v.hp.z) / v.hp.z, 0.0).r; }
+// the near ground is rock with ledges (src/ground.c), not the mesh: how high it is over that at a place (x), how much of it is bare rock (y)
+vec2 ledge(vec2 xz) {
+    if (v.ring_dt.z < 4.0) return vec2(0.0);
+    float d = length(xz - v.cam.xz), R = max(v.outer.y, v.ring_dt.z), w = 1.0 - smoothstep(0.70 * R, 0.97 * R, d);
+    if (w <= 0.0) return vec2(0.0);
+    vec4 b = d < 0.90 * v.ring_dt.z || v.outer.y <= 0.0 ? textureLod(s_base, xz * v.ring_dt.y, 0.0) : textureLod(s_base2, xz * v.outer.x, 0.0);      // (past the finest grid the next one: the range slider)
+    return abs(b.x + b.y - height(xz)) > 1.6 ? vec2(0.0) : b.ba * w;      // (a tile that still holds another place)
+}
+// the ground as its mesh has it near the camera: flat triangles with corners 2 m apart (terrain.vert), not the curve that the texture's filter makes of them: in a hollow that lies lower, and what stood on it was buried
+float mesh_h(vec2 xz) {
+    vec2 q = xz * 0.5, c = floor(q) * 2.0, f = fract(q); float a = height(c), b = height(c + vec2(2.0, 0.0)), d = height(c + vec2(0.0, 2.0)), e = height(c + 2.0);
+    return f.x + f.y < 1.0 ? a + (b - a) * f.x + (d - a) * f.y : e + (d - e) * (1.0 - f.x) + (b - e) * (1.0 - f.y);
+}
+vec4 vt_at(vec2 xz) {                                                  // the finest level that holds this spot
+    for (int i = 0; i < 6; i++) {
+        vec2 uv = (xz - v.lv[i].xy) * v.lv[i].z + 0.5;
+        if (max(abs(uv.x - 0.5), abs(uv.y - 0.5)) < 0.4 || i == 5) return textureLod(s_vt, vec3(uv, float(i)), 0.0);
+    }
+    return vec4(0.2, 0.3, 0.1, 1.0);
+}
+float sky_at(vec2 xz) {                                                // the same level choice, the sky the ground sees
+    for (int i = 0; i < 6; i++) {
+        vec2 uv = (xz - v.lv[i].xy) * v.lv[i].z + 0.5;
+        if (max(abs(uv.x - 0.5), abs(uv.y - 0.5)) < 0.4 || i == 5) return textureLod(s_sky, vec3(uv, float(i)), 0.0).r;
+    }
+    return 1.0;
+}
+#include "wind.glsl"
+vec2 wind_at(vec2 p, float phase, float t) {                                    // the push on a plant's top, in heights
+    float along = dot(p, v.wind.xy);
+    float gust = wind_gust(p, t, v.wind.xy);
+    float sway = 0.35 * sin(along * 0.9 - t * 3.1 + phase) + 0.15 * sin(p.x * 1.7 + p.y * 1.3 + t * 5.3 + phase * 2.0);
+    return v.wind.xy * v.wind.z * (0.35 + 0.65 * gust) * (0.8 + sway) + vec2(-v.wind.y, v.wind.x) * v.wind.z * 0.15 * sway;
+}
+
+// is xz under a rock? The rock of its cell made again, the same way as scatter.comp makes it (the same hash, the same draws in the same order), only as far as needed
+uint rk_hash(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
+float rk_rnd(inout uint h) { h = rk_hash(h); return float(h & 0xffffffu) / 16777215.0; }
+bool under_rock(vec2 xz) {
+    if (v.rk.x <= 0.0) return false;
+    float C = v.rk.y;
+    ivec2 cell = ivec2(floor(xz / C));
+    uint h = rk_hash(uint(cell.x) * 73856093u ^ uint(cell.y) * 19349663u ^ 0x5bd1e995u);
+    float r1 = rk_rnd(h), r2 = rk_rnd(h), r3 = rk_rnd(h), r4 = rk_rnd(h), r5 = rk_rnd(h);
+    if (r1 > 0.56 * v.rk.x) return false;                              // (more than any slope's chance: no rock)
+    vec2 rxz = (vec2(cell) + vec2(r2, r3) * 0.8 + 0.1) * C;
+    float d = length(xz - rxz);
+    if (d > 4.5) return false;
+    vec3 gn = normalize(vec3(height(rxz - vec2(1.5, 0.0)) - height(rxz + vec2(1.5, 0.0)), 3.0, height(rxz - vec2(0.0, 1.5)) - height(rxz + vec2(0.0, 1.5))));
+    float slope = 1.0 - gn.y;
+    if (r1 > v.rk.x * (0.06 + 0.5 * smoothstep(0.08, 0.35, slope))) return false;
+    float s = mix(0.25, 0.9, r4 * r4) * (r5 > 0.93 ? 2.6 : 1.0) * (1.0 + slope);
+    return d < 0.85 * s;
+}
+
+void main() {
+    int ringno = int(v.ring.w + 0.5), id = int(gl_GlobalInvocationID.x);
+    float R = v.k.x, cell = v.k.y;
+    // the grid's square minus the square hole inside the ring's inner radius (4 bands: top, bottom, left, right)
+    int n = 2 * int(R / cell), hc = clamp(min(int(v.ring.x * 0.7071 / cell), n / 2 - 1), 0, n), m = n / 2 - hc, t = id, ix, iz;
+    if (t < m * n) { ix = t % n; iz = t / n; }
+    else if ((t -= m * n) < m * n) { ix = t % n; iz = n - m + t / n; }
+    else if ((t -= m * n) < (n - 2 * m) * m) { ix = t % m; iz = m + t / m; }
+    else if ((t -= (n - 2 * m) * m) < (n - 2 * m) * m) { ix = n - m + t % m; iz = m + t / m; }
+    else return;
+    ivec2 cc = ivec2(floor(v.cam.xz / cell)) + ivec2(ix, iz) - n / 2;
+    uint hh = ih(cc, 11u + uint(ringno));
+    vec2 pos = (vec2(cc) + vec2(h01(hh), h01(hh * 747796405u + 1u))) * cell;
+    float d = length(pos - v.cam.xz);
+    float fade = 1.0 - smoothstep(0.7 * v.ring.z, v.ring.z, d);
+    float keep = v.k.z * v.wd.y * (1.0 - smoothstep(0.8 * R, R, d)) * (v.ring.y > 0.0 ? smoothstep(v.ring.x, v.ring.y, d) : 1.0);      // (a ring fades out into the next one, which fades in)
+    if (d > R || h01(hh ^ 0x68bc21ebu) > keep) return;
+    if (v.k.w > 0.5 && all(greaterThan(pos, v.lv[6].xz - 4.0)) && all(lessThan(pos, v.lv[7].xz + 4.0))) return;      // not inside the model
+    if (max(abs(pos.x), abs(pos.y)) > v.lv[1].w - 1.0) return;  // (past the edge of the world)
+    float y = height(pos);
+    if (v.sunv.w > 0.5) {                                       // out of the view (the blades reach about a metre further)
+        vec4 c = v.view_proj * vec4(pos.x, y + 0.3, pos.y, 1.0);
+        float mg = 2.2;
+        if (c.x + c.w < -mg || c.w - c.x < -mg || c.y + c.w < -mg || c.w - c.y < -mg || c.w < -1.0) return;
+    }
+    if (under_rock(pos)) return;
+    vec3 gn = normalize(vec3(height(pos - vec2(2.0, 0.0)) - height(pos + vec2(2.0, 0.0)), 4.0, height(pos - vec2(0.0, 2.0)) - height(pos + vec2(0.0, 2.0))));      // (the ground's own normal: over one metre of a height map with 2 m texels every mound was a cliff, and bald)
+    float slope_ok = smoothstep(0.68, 0.84, gn.y), rr2 = h01(hh ^ 0x7a3b9c15u);
+    if (rr2 > slope_ok) return;
+    vec2 lg = ledge(pos);                                       // (on bare rock only in its cracks and on its ledges, short)
+    if (lg.y > 0.35 && h01(hh ^ 0x3b9aca07u) > 0.12 * smoothstep(0.45, 0.65, vnoise(pos * 0.8, 105u))) return;
+    vec4 g = vt_at(pos);
+    vec3 gc = g.rgb;
+    float green = smoothstep(0.05, 0.22, (gc.g - max(gc.r, gc.b)) / (gc.g + 0.02));
+    if (gc.b < 0.235 * gc.r) return;                            // (the mats round a hot spring: vt_bake.frag)
+    float ymax = max(gc.r, gc.g);                               // dry ground counts for the grass too: straw (yellow, not too dark: the gullies and the soil stay bare), and a painted moor is all straw
+    float dry = smoothstep(0.30, 0.48, (ymax - gc.b) / (ymax + 0.02)) * smoothstep(0.03, 0.08, dot(gc, vec3(0.3, 0.5, 0.2))) * smoothstep(1.2, 4.0, y);
+    float ling = smoothstep(1.00, 1.14, gc.b / max(gc.g, 1e-3)) * smoothstep(1.06, 1.22, gc.r / max(gc.b, 1e-3)); dry = max(dry, 0.85 * ling);      // (heather, by its colour: low, dense and of the ground's own purple)
+    float litter = (1.0 - ling) * smoothstep(1.18, 1.42, gc.r / max(gc.g, 1e-3));      // under the trees: thin and low
+    if (green < 0.55 && dry < 0.55 && rr2 > 0.35 * max(green, dry)) return;      // (gravel by a river, with a little green in its mean: no blades in the water)
+    float lush = max(green, dry), thick_ = mix(smoothstep(0.02, 0.45, lush), lush, clamp(litter, 0.0, 1.0));      // (poor ground is not bare: the grass there is short, not rare)
+    if (rr2 > thick_ * slope_ok * (1.0 - 0.72 * litter * (1.0 - step(0.17, gc.r)))) return;
+    float grain = smoothstep(0.38, 0.33, gc.b / max(gc.r, 1e-3)) * smoothstep(0.17, 0.21, gc.r) * (1.0 - smoothstep(0.02, 0.2, v.rk.w));      // (a field of ripe grain, by its colour (vt_bake.frag): dense, and as high as a table)
+    litter *= 1.0 - grain;
+    fade *= 1.0 - 0.38 * litter; fade *= 1.0 - 0.45 * ling; fade *= mix(0.55, 1.0, smoothstep(0.15, 0.75, lush));
+    if (v.rk.w > 0.01) {                                        // under snow: most of it lies flat below; what stands out is in clumps, the tallest, and shorter by the snow's depth
+        float clump = 0.55 * vnoise(pos * 0.45, 91u) + 0.45 * vnoise(pos * 1.7, 92u);
+        if (h01(hh ^ 0x2f8b1c3du) < v.rk.w * (1.0 - 0.60 * smoothstep(0.52, 0.72, clump))) return;
+        fade *= 1.0 - v.rk.w * (0.30 + 0.35 * h01(hh ^ 0x77c1a9e5u));
+    }
+    bool card = v.blades[ringno] > 0.5;
+    gc = mix(gc, vec3(0.070, 0.098, 0.030), litter);      // (what grows through dead leaves is green all the same)
+    vec3 col = max(gc * vec3(1.02, 1.08, 0.88) * (0.65 + 0.65 * h01(hh ^ 0x3c6ef372u)) * 1.25, vec3(0.012, 0.022, 0.006));
+    if (grain > 0.0) col = mix(col, max(gc * vec3(1.02, 1.08, 0.88) * 1.22, vec3(0.0)), grain * (0.35 + 0.55 * smoothstep(5.0, 22.0, d)));      // (ears are all of one colour: farther out one pixel holds several, and their differences only flickered)
+    if (v.sunv.w > 1.5) col = ringno == 0 ? vec3(1.0, 0.0, 0.0) : ringno == 1 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.2, 1.0);       // (grasscull 2: the rings tinted, to see where each is)
+    float flower = 0.0;                                         // flowers, in drifts: a blade with a coloured head
+    if (!card && h01(hh ^ 0x1f83d9abu) < (0.16 - 0.10 * litter) * v.hp.w * smoothstep(0.52, 0.75, vnoise(pos * 0.055, 41u))) {
+        float kf = vnoise(pos * 0.017, 43u) + 0.25 * (h01(hh ^ 0x5be0cd19u) - 0.5);
+        flower = kf < 0.42 ? 1.0 : kf < 0.60 ? 2.0 : 3.0;
+        if (vnoise(pos * 0.021 + 90.0, 47u) > 0.66 && h01(hh ^ 0x9b05688cu) < 0.6) flower = 4.0;      // poppies
+    }
+    // a meadow is a mosaic: tall seeding grass in the damp and rich places, fine short fescue on the dry ones, low clover between, each patch with its own green
+    float pk = 0.62 * vnoise(pos * 0.060, 101u) + 0.38 * vnoise(pos * 0.21, 102u), hu = vnoise(pos * 0.034, 103u) - 0.5, small_ = vnoise(pos * 0.55, 104u) - 0.5; const float open2 = (1.0 - litter) * (1.0 - grain); if (grain > 0.5) { flower = h01(hh ^ 0x6a09e667u) < 0.62 && !card ? 5.0 : 0.0; fade *= 1.45; }
+    float tall = smoothstep(0.56, 0.68, pk) * open2, fine = smoothstep(0.42, 0.32, pk) * open2;
+    col *= mix(vec3(1.0), vec3(1.0 + 0.34 * hu + 0.10 * small_, 1.0 + 0.10 * hu + 0.10 * small_, 1.0 - 0.30 * hu), open2);
+    col = mix(col, col * vec3(1.16, 1.06, 0.80), tall); col = mix(col, col * vec3(0.84, 0.95, 1.12), fine);
+    fade *= mix(1.0, 1.0 + 0.62 * tall * (0.6 + 0.4 * h01(hh ^ 0x4cf5ad43u)) - 0.42 * fine, open2);
+    if (!card && flower == 0.0 && h01(hh ^ 0x6a09e667u) < (0.42 * tall + 0.05 * open2) * smoothstep(0.0, 0.4, v.hp.w + 0.4)) flower = 5.0;      // (a stalk with its seeds on it)
+    int more = grain > 0.5 && !card ? 1 + ringno / 2 + int(ringno == 0) : 0; vec2 p0 = pos;      // (grain is sown: two or three stools where a meadow has one tuft)
+    for (int e = 0; e <= more; e++) {
+    if (e > 0) { hh = ih(cc, 311u + uint(e)); pos = p0 + (vec2(h01(hh), h01(hh ^ 0x5bd1e995u)) - 0.5) * 1.5 * cell; flower = h01(hh ^ 0x6a09e667u) < 0.62 ? 5.0 : 0.0; y = height(pos); }
+    uint k = atomicAdd(args[card ? 5 : 1], 1u), most = card ? MAX_C : MAX_T;
+    if (k >= most) { atomicMin(args[card ? 5 : 1], most); return; }
+    k += card ? MAX_T : 0u;
+    vec3 P = vec3(pos.x, (d < 90.0 ? mesh_h(pos) : y) + lg.x, pos.y);
+    float wph = h01(hh ^ 0x51ed270bu) * TAU; vec2 wd1 = wind_at(pos, wph, v.wd.x), wd0 = v.ring_dt.x > 0.0 && v.wind.z > 0.0 ? wind_at(pos, wph, v.wd.x - v.ring_dt.x) : wd1;
+    tuft[k].p = vec4(P, wg_pack(fade, wd1 - wd0));      // (the push, and how it changed since the last frame: motion.glsl)
+    tuft[k].q = uvec4(hh, packUnorm4x8(vec4(sqrt(min(col, vec3(1.0))), g.a)), packUnorm4x8(vec4(sky_at(pos), cloud_shadow(P, v.cl, v.cl2), flower / 255.0, (float(ringno) + 4.0 * floor(63.0 * clamp(0.5 - 0.5 * dot(gn, normalize(v.sunv.xyz)), 0.0, 1.0) + 0.5)) / 255.0)), packHalf2x16(wd1));
+    }
+}

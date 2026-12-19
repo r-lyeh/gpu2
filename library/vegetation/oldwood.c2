@@ -1,0 +1,37 @@
+// vegetation/oldwood: what only a forest that nobody has ever cut has: a trunk as thick as a man is high, lying under moss with shelves of fungus on it, and the hulk of a dead giant, open on one side.
+#import "core/kit"
+void shelf(Kit *k, vec3 c, vec3 out, float r) {                 // a bracket fungus: half a disc, thick at the wood
+    vec3 up = vec3(0, 1, 0), sd = out.cross(up).norm(); int n = k.seg(7, 3); u32 t = k.vtx("fungus", Vtx(c + up * (r * .22f), up, vec2(0, 0), 0)), b = k.vtx("fungus", Vtx(c - up * (r * .30f), up * -1, vec2(0, 0), 0)), lt = 0, lb = 0;
+    for (int i : 0..=n) { float a = PI * i / n; vec3 p = c + sd * (cosf(a) * r) + out * (sinf(a) * r * .8f), o = (p - c).norm(); u32 vt = k.vtx("fungus", Vtx(p, (up * .8f + o * .6f).norm(), vec2(cosf(a), sinf(a)), 0)), vb = k.vtx("fungus", Vtx(p, (o * .5f - up).norm(), vec2(cosf(a), sinf(a)), 0)); if (i) { k.tri("fungus", t, vt, lt); k.tri("fungus", b, lb, vb); } lt = vt; lb = vb; }
+}
+struct Great { float length [[clamp(4, 28)]]; float r [[clamp(.2f, 1.2f)]]; }; Great great_def = {14, .52f};
+void build_great(Kit *k, Great *g) {                            // along x, a third of it sunk into the ground; moss from above, broken off at both ends
+    float L = g.length, R = g.r; enum { N = 9 }; Ring p[N], m[N]; u32 q = k.seed;
+    for (int i : 0..N) { float t = (float)i / (N - 1), r = R * (1.12f - .40f * t) * (1 + .07f * bell(q, 10 + (u32)i)); vec3 c = vec3((t - .5f) * L, r * .42f, .22f * bell(q, 30 + (u32)i)); p[i] = Ring(c, r, 0); m[i] = Ring(c + vec3(0, .055f + .03f * bell(q, 50 + (u32)i), .03f * bell(q, 70 + (u32)i)), r * (i == 0 || i == N - 1 ? .90f : 1.0f), 0); }
+    k.tube("bark/dark", p, N, k.seg(22, 7)); k.tube("bark/moss", m, N, k.seg(22, 7));
+    for (int e : 0..2) { Ring *c = &p[e ? N - 1 : 0]; vec3 x = vec3(e ? 1.f : -1.f, 0, 0); int seg = k.seg(18, 6); u32 v = k.vtx("wood/rotten", Vtx(c.p - x * (.35f * c.r), x, vec2(.5f, .5f), 0)), l = 0;      // its heart has rotted out
+        for (int i : 0..=seg) { float a = 2 * PI * (i % seg) / seg; u32 o = k.vtx("wood/rotten", Vtx(c.p + vec3(e ? .12f * rnd(q, 90 + (u32)(i % seg)) : -.12f * rnd(q, 90 + (u32)(i % seg)), cosf(a) * c.r, sinf(a) * c.r), (x + vec3(0, -cosf(a), -sinf(a)) * .7f).norm(), vec2(.5f + .5f * cosf(a), .5f + .5f * sinf(a)), 0)); if (i) { if (e) k.tri("wood/rotten", v, l, o); else k.tri("wood/rotten", v, o, l); } l = o; } }
+    for (int i : 0..k.has(.3f) ? 6 : 3) { u32 s = key(q, 200 + (u32)i); float t = between(s, 1, .15f, .92f), a = between(s, 2, -1.2f, 1.2f), n = between(s, 3, .4f, 1.7f), r = R * between(s, 4, .14f, .26f); vec3 b = vec3((t - .5f) * L, R * .5f, 0), d = vec3(.45f, cosf(a), sinf(a)).norm(); Ring w[3] = {Ring(b, r * 1.2f, 0), Ring(b + d * (R * .8f + n * .5f), r * .8f, 0), Ring(b + d * (R * .8f + n) + vec3(.08f, -.05f, 0), r * .35f, 0)}; k.tube("bark/dark", w, 3, k.seg(9, 4)); }
+    if (k.has(.3f)) for (int i : 0..11) { u32 s = key(q, 300 + (u32)i); float t = between(s, 1, .1f, .9f), side = i & 1 ? 1.f : -1.f, r = R * (1.12f - .40f * t), a = between(s, 2, .2f, .75f); shelf(k, vec3((t - .5f) * L, r * .42f + r * sinf(a) * .96f, side * r * cosf(a) * .95f), vec3(0, 0, side), between(s, 3, .07f, .19f)); }
+    k.foot = L / 2;
+}
+struct Hulk { float height [[clamp(1.5f, 14)]]; float r [[clamp(.25f, 1.6f)]]; float open_ [[clamp(.2f, 1.6f)]]; }; Hulk hulk_def = {6.2f, .82f, .62f};
+void build_hulk(Kit *k, Hulk *h) {                              // a shell: its opening looks toward +x
+    int n = k.seg(30, 10), rows = k.has(.3f) ? 9 : 4; float T = .13f; u32 q = k.seed;
+    float top_at(float a, float H, u32 q) { return H * (.62f + .38f * (.5f + .5f * cosf(a - 2.6f))) + 1.5f * (noise(vec3(cosf(a) * 4 + 5, sinf(a) * 4 + 5, 1), q) - .5f) + .8f * (rnd(q, 700 + (u32)(int)(a * 4.8f)) - .4f); }
+    float shell(float a, float y, float R, u32 q) { float foot = expf(-y * 1.7f); return R * (1 - .035f * y) * (1 + .85f * foot * (.55f + .45f * cosf(5 * a + 1)) + .06f * sinf(7 * a + y * .5f) + .05f * sinf(13 * a - y)) * (1 + .10f * sinf(y * 1.3f + a)) + .05f * bell(q, 400 + (u32)(int)(a * 5)); }
+    vec3 at(float a, float y, float r) { return vec3(cosf(a) * r + .05f * y, y, sinf(a) * r); }
+    for (int i : 0..n) {
+        float a0 = h.open_ * .5f + (2 * PI) * i / n, a1 = h.open_ * .5f + (2 * PI) * (i + 1) / n, mid = (a0 + a1) / 2, off = fabsf(atan2f(sinf(mid), cosf(mid))), lo = off < h.open_ ? 2.4f * sqrtf(1 - off / h.open_) : 0, t0 = top_at(a0, h.height, q), t1 = top_at(a1, h.height, q);
+        for (int j : 0..rows) {
+            float v0 = (float)j / rows, v1 = (float)(j + 1) / rows, b = lo > 0 ? lo : -.15f, y00 = mixf(b, t0, v0), y10 = mixf(b, t1, v0), y01 = mixf(b, t0, v1), y11 = mixf(b, t1, v1); 
+            for (int s : 0..2) { float in = s ? T : 0; const char *m = s ? "wood/rotten" : y00 < 2 && (i % 5) < 3 && !s ? "bark/moss" : "bark/grey"; vec3 A = at(a0, y00, shell(a0, fmaxf(y00, 0), h.r, q) - in), B = at(a1, y10, shell(a1, fmaxf(y10, 0), h.r, q) - in), C = at(a1, y11, shell(a1, y11, h.r, q) - in), D = at(a0, y01, shell(a0, y01, h.r, q) - in); vec3 na = vec3(cosf(a0), .1f, sinf(a0)) * (s ? -1 : 1), nb = vec3(cosf(a1), .1f, sinf(a1)) * (s ? -1 : 1);
+                u32 x = k.vtx(m, Vtx(A, na, vec2(a0 * h.r, -y00), 0)); k.vtx(m, Vtx(B, nb, vec2(a1 * h.r, -y10), 0)); k.vtx(m, Vtx(C, nb, vec2(a1 * h.r, -y11), 0)); k.vtx(m, Vtx(D, na, vec2(a0 * h.r, -y01), 0)); if (s) { k.tri(m, x, x + 1, x + 2); k.tri(m, x, x + 2, x + 3); } else { k.tri(m, x + 1, x, x + 3); k.tri(m, x + 1, x + 3, x + 2); } }
+        }
+        { float r0 = shell(a0, t0, h.r, q), r1 = shell(a1, t1, h.r, q); k.quad("wood/rotten", at(a1, t1, r1), at(a0, t0, r0), at(a0, t0, r0 - T), at(a1, t1, r1 - T)); }
+        if (lo > 0) { float r0 = shell(a0, lo, h.r, q), r1 = shell(a1, lo, h.r, q); k.quad("wood/rotten", at(a0, lo, r0), at(a1, lo, r1), at(a1, lo, r1 - T), at(a0, lo, r0 - T)); }
+    }
+    if (k.has(.3f)) for (int i : 0..9) { u32 s = key(q, 500 + (u32)i); float a = between(s, 1, 1.2f, 5.0f), y = between(s, 2, .7f, 4.0f), r = shell(a, y, h.r, q); shelf(k, at(a, y, r * .97f), vec3(cosf(a), 0, sinf(a)), between(s, 3, .09f, .24f)); }
+    k.foot = h.r * 1.7f;
+}
+int main() { recipe("vegetation/greatlog", "a giant that fell long ago, under moss", great_def, build_great); recipe("vegetation/hulk", "the hollow shell of a dead giant, open toward +x", hulk_def, build_hulk); }

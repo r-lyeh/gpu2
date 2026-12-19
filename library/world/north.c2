@@ -1,0 +1,33 @@
+// world/north: a treeless land of heather and bog with fire under it: a volcano with lava in its crater, hot springs, black pools in the peat, a cold castle and a few farms behind stone walls.
+//   c2 -Ilibrary library/world/north.c2 assets/north.txt        # then:  gpu2 --world assets/north.txt
+#import "runtime"
+
+FILE *out;
+void age(const char *name) { fprintf(out, "\n# ---- %s\n", name); }
+
+int main(int argc, char **argv) {
+    out = fopen(argc > 1 ? argv[1] : "assets/north.txt", "wb"); if (!out) return 1;
+    fprintf(out, "# made by library/world/north.c2\n");
+    float hx = 100, hz = 100;                                   // the hamlet
+    float vx = 700, vz = -900;                                  // the volcano
+
+    age("rock: long low hills");
+    fprintf(out, "land -2100 1300\nrelief 0.50\nbox 200 60\n");
+    fprintf(out, "plain %g %g 120 90 20 5.0 2.6\n", hx, hz);
+
+    age("fire: the mountain, and hot water in the plain before it");
+    fprintf(out, "volcano %g %g 620 210\ngeyser 160 -420 160 16\n", vx, vz);
+
+    age("water: black pools in the peat");
+    fprintf(out, "pond -60 -120 120 9 peat\npond -120 -60 90 6 peat\npond -20 -200 90 7 peat\npond 260 -140 120 10 peat\npond -260 160 160 14 cyan\n");
+
+    age("plants: heather, bog and gorse in the place of woods and meadows");
+    fprintf(out, "moor 1\n");
+
+    age("people: they come last, and change what they find");
+    fprintf(out, "farm %g %g 80\nhamlet %g %g 7\nroad farm far\nroad farm hamlet\nfields %g %g 170 5\njetty %g %g 200 5\n", hx + 60, hz + 20, hx, hz, hx + 20, hz, hx, hz);
+
+    age("time: what the first people left, and nobody has cleared since");
+    fprintf(out, "fort 380 260 300\ntower -200 -300 200\ntower 420 -300 200\nlight -1000 900 900\nabbey -300 -100 400\nhall 0 0 1600\nruins 0 0 800 10\ncastle -120 300 120\ncroft -80 60 130\nstones 60 -160 170 13\n");
+    fclose(out); return 0;
+}

@@ -1,0 +1,51 @@
+// vegetation/conifer: a spruce or fir: one straight trunk, whorls of branches that get shorter to the top, each branch a drooping fan of needles (two or three cards that cross along it).
+#import "core/kit"
+struct Conifer { float height [[clamp(1, 40), comment("metres")]]; float spread [[clamp(.05f, .5f), comment("the radius at the foot, as a share of the height")]]; float skirt [[clamp(0, .7f), comment("how high the first branches are, as a share of the height")]]; float droop [[clamp(-.6f, .9f)]]; };
+Conifer def = {15, .19f, .06f, .30f};
+
+void fan(Kit *k, vec3 a, vec3 d, vec3 up, float len, float wide, float wind, float roll, bool fine) {       // a card along a branch, from its root outward; it sags along its length, and from its middle to its sides
+    vec3 s = d.cross(up).norm(), n = s.cross(d).norm();
+    vec3 w = s * cosf(roll) + n * sinf(roll), nn = (n * cosf(roll) - s * sinf(roll)); if (nn.y < 0) nn = nn * -1;
+    vec3 out = vec3(d.x, 0, d.z).norm(), m = (nn * .55f + out * .55f + vec3(0, .25f, 0)).norm();
+    int segs = fine ? 2 : 1; float side[3] = {-.5f, 0, .5f}; int cols = fine ? 3 : 2; if (!fine) side[1] = .5f;
+    u32 last = 0;
+    for (int i : 0..=segs) {
+        float t = (float)i / segs;
+        vec3 p = a + d * (len * t) + vec3(0, -.14f * len * t * t, 0);
+        u32 v = 0;
+        for (int c : 0..cols) {
+            float x = side[c]; vec3 q = p + w * (wide * x) + vec3(0, fine ? -.16f * wide * fabsf(x) * 2 : 0, 0);
+            u32 e = k.vtx("needle/spruce", Vtx(q, (m + w * (x * .5f)).norm(), vec2(x + .5f, 1 - t), wind + .12f * t)); if (!c) v = e;
+        }
+        if (i) for (int c : 0..cols - 1) { u32 A = last + (u32)c, B = v + (u32)c; k.tri("needle/spruce", A, A + 1, B + 1); k.tri("needle/spruce", A, B + 1, B); }
+        last = v;
+    }
+}
+void build(Kit *k, Conifer *c) {
+    float H = c.height * between(k.seed, 1, .9f, 1.1f), R = H * c.spread, r = .011f * H + .03f;
+    bool far = k.detail < .2f;
+    Ring path[6]; for (int i : 0..6) { float t = (float)i / 5; path[i] = Ring(vec3(.01f * H * bell(k.seed, 10 + (u32)i) * t, H * t * .985f - .05f, .01f * H * bell(k.seed, 20 + (u32)i) * t), r * (1.25f - 1.2f * t) * (i == 0 ? .9f : 1), t * t); }
+    k.tube("bark/spruce", path, 6, far ? 4 : k.seg(12, 7));
+    if (H > 8) k.flare("bark/spruce", r * 1.25f, vec3(0, 0, 0), far ? 4 : 6, .9f, key(k.seed, 501), !far);
+    int whorls = (int)(H * 2.1f); if (whorls < 22) whorls = 22; int step = far ? (whorls + 6) / 26 : 1; if (step < 1) step = 1;
+    for (int w = 0; w < whorls; w += step) {
+        float t = (float)w / (float)whorls, y = H * mixf(c.skirt, .985f, powf(t, .92f)), hz = (y / H);
+        u32 q = key(k.seed, 100 + (u32)w); int n = far ? 5 : t > .85f ? 4 : 5;
+        float L = R * powf(1 - t, .78f) * between(q, 1, .85f, 1.12f) + .012f * H, turn = rnd(q, 2) * 6.28f;
+        for (int b : 0..n) {
+            u32 z = key(q, 10 + (u32)b); float a = turn + 6.28318f * ((float)b + .35f * bell(z, 1) * .5f) / (float)n, l = L * between(z, 2, .72f, 1.12f);
+            float dr = c.droop * (1 - 1.5f * t) + .10f * bell(z, 3);                                   // (the low branches hang, the high ones reach up)
+            vec3 d = vec3(cosf(a), -dr, sinf(a)).norm(), at = vec3(0, y, 0);
+            float wide = l * (far ? 1.05f : .72f) + .15f, wi = powf(hz, 1.6f) + .05f;
+            if (far) fan(k, at, d, vec3(0, 1, 0), l * 1.05f, wide, wi, (b & 1 ? .8f : -.8f) + .2f * bell(z, 4), false);      // (rolled well out of the level: a fan seen edge on is a line)
+            else { fan(k, at, d, vec3(0, 1, 0), l, wide, wi, .45f + .2f * bell(z, 4), k.detail > .7f); fan(k, at, d, vec3(0, 1, 0), l * .96f, wide, wi, -.50f + .2f * bell(z, 5), k.detail > .7f); }
+        }
+    }
+    vec3 top = vec3(0, H * .93f, 0);
+    for (int b : 0..3) { float a = 2.1f * b; fan(k, top, vec3(cosf(a) * .12f, 1, sinf(a) * .12f).norm(), vec3(cosf(a), 0, sinf(a)), H * .08f, H * .035f, 1, 0, false); }
+    k.foot = r;
+}
+int main() {
+    recipe("vegetation/conifer", "a spruce: a straight trunk and whorls of branches", def, build);
+    preset("spruce", "{}"); preset("slim", "{spread: .13, height: 18}"); preset("young", "{height: 6, spread: .26, skirt: .02}"); preset("tall", "{height: 22, skirt: .18}");
+}

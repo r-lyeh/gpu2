@@ -1,0 +1,171 @@
+// vegetation/tree: a tree of a species at an age (rules: vegetation/species). A trunk that branches again and again, each branch one smooth tube bending toward the light or its own weight,
+// sprays of leaves at the tips. Every branch has its own key, made from its parent's: at low detail the thin ones are not drawn and their leaves become fewer, bigger sprays, but the tree
+// is the same tree. (In \prj\game the detail changed how many random numbers were drawn, and with it every branch after.)
+#import "core/kit"
+#import "vegetation/species"
+
+enum Age { sapling, young, mature, old };
+enum Look { leafy, bare, white, pink };                                          // bare: twigs in place of leaves (winter); white, pink: in blossom
+struct Tree { char species[24]; Age age; float height [[clamp(0, 60), comment("metres; 0: by the species and the age")]]; float leaves [[clamp(0, 1), comment("0 winter .. 1 full summer")]]; bool dry; Look look;
+    float lean      [[clamp(0, .7f), comment("how far from upright it stands, radians: it grew out from under others, or the wind pushed it")]];
+    float clear     [[clamp(0, 3), comment("how many times its trunk's usual length: a tree of the thick wood has its crown on top (0: 1)")]];
+    float dead      [[clamp(0, 1), comment("the share of its limbs that are dead wood: old oaks go bare at the top")]];
+    float girth     [[clamp(0, 4), comment("how many times its trunk's usual thickness: a tree that nobody has cut for 400 years (0: 1)")]];
+    int stems       [[clamp(0, 5), comment("trunks from one root (0: 1): birches come up in twos and threes from an old stump")]]; };
+Tree def = {"plane", mature, 0, 1, false};
+
+const char *cards(const char *leaves, const char *bark, Look look) { return look == white ? "blossom/white" : look == pink ? "blossom/pink" : look == leafy ? leaves : !strcmp(bark, "bark/birch") ? "twig/birch" : !strcmp(bark, "bark/dark") || !strcmp(bark, "bark/oak") ? "twig/dark" : "twig/grey"; }
+struct Grow { Kit *k; Species *sp; float H; vec3 heart; float leaves; const char *leaf; int cut, top; float clear, dead, from; float card; };      // cut: branches of this level and below are not drawn as wood
+
+void spray(Grow *g, vec3 p, vec3 d, float size, u32 q, float wind) {                                    // a card of leaves, facing roughly outward: its normals point away from the crown's heart, so the crown is lit as one round mass
+    Kit *k = g.k;
+    vec3 out = (p - g.heart).norm();
+    float a = rnd(q, 1) * 2 * PI;
+    vec3 s0 = d.side(), s1 = d.cross(s0), s = s0 * cosf(a) + s1 * sinf(a), up = (d + vec3(0, -.25f, 0) + out * .4f).norm();
+    s = (s - up * s.dot(up)).norm();
+    vec3 a0 = p - s * (size / 2) - up * (size * .12f), b0 = a0 + s * size, c0 = b0 + up * size, d0 = a0 + up * size;
+    vec3 face = s.cross(up); if (face.dot(out) < 0) face = face * -1;
+    vec3 n = (out * .75f + face * .35f + vec3(0, .25f, 0)).norm();
+    vec3 na = (n - s * .35f).norm(), nb = (n + s * .35f).norm();
+    u32 i = k.vtx(g.leaf, Vtx(a0, na, vec2(0, 1), wind)); k.vtx(g.leaf, Vtx(b0, nb, vec2(1, 1), wind)); k.vtx(g.leaf, Vtx(c0, nb, vec2(1, 0), wind + .15f)); k.vtx(g.leaf, Vtx(d0, na, vec2(0, 0), wind + .15f));
+    k.tri(g.leaf, i, i + 1, i + 2); k.tri(g.leaf, i, i + 2, i + 3);
+}
+
+void grow(Grow *g, vec3 p, vec3 d, float len, float r, int level, u32 q) {
+    Kit *k = g.k; Species *sp = g.sp;
+    enum { N = 5 };
+    Grow lost; if (g.dead > 0 && level < g.top && level >= 2 && rnd(q, 9) < g.dead * (level == 2 ? .35f : 1) * (p.y > .45f * g.H ? 1.4f : .7f)) { lost = *g; lost.leaves = 0; lost.dead = 0; g = &lost; }      // (this limb died: its wood stays)
+    Ring path[N + 1]; vec3 dir[N + 1];
+    float taper = level > 3 ? .62f : .5f;
+    for (int i : 0..=N) {                                                       // the branch's line: it wanders, and bends to the light or under its weight
+        float t = (float)i / N;
+        path[i] = Ring(p, r * mixf(1, taper, t), powf(sat(p.y / g.H), 1.6f)); dir[i] = d;
+        if (i == N) break;
+        p = p + d * (len / N);
+        float w = level > 4 ? .05f : .13f;
+        d = (d + vec3(w * bell(q, 100 + (u32)i), 0, w * bell(q, 120 + (u32)i)) + vec3(0, -sp.droop * (level > 4 ? 0 : .5f), 0)).norm();
+    }
+    if (level > g.cut) {
+        int sides = k.seg(level > 4 ? 14 : level > 3 ? 10 : level > 2 ? 5 : 3, level == g.top && k.detail > .3f ? 9 : level > 3 && k.detail > .3f ? 5 : 3);
+        if (level > 3 || (level > 2 && k.detail >= .75f) || k.detail >= 1.5f) k.tube(sp.bark, path, N + 1, sides, false, 1, level == g.top ? g.from : 0);
+        else { Ring half[3] = {path[0], path[2], path[N]}; k.tube(sp.bark, half, 3, sides, false, 1, level == g.top ? g.from : 0); }
+    }
+    if (level <= (g.cut >= 3 ? 2 : 1) && g.leaves > 0) {                        // leaves along the last branches and at their tips (far away: along the ones before, fewer and bigger)
+        int n = g.cut >= 3 ? (level == 2 ? 4 : 0) : g.cut >= 1 ? (level == 1 ? 3 : 0) : level == 0 ? 3 : 2;
+        float size = sp.leaf * (g.card > 1 ? g.card : 1) * (g.cut >= 3 ? 2.6f : g.cut >= 1 ? 1.75f : 1);
+        for (int i : 0..n) { u32 s = key(q, 300 + (u32)i); int at = i == 0 ? N : g.cut >= 3 ? 1 + i : 1 + pick(s, 3, 0, N - 1); if (rnd(s, 7) < g.leaves) spray(g, path[at].p, dir[at], size * between(s, 4, .8f, 1.2f), s, path[at].wind); }
+    }
+    if (level == 0 || (g.cut >= 3 && level <= 2)) return;
+    int tips = pick(q, 1, 2, 3), sides = level > 2 ? pick(q, 2, 1, 3) : pick(q, 2, 1, 2);
+    if (level == g.top) sides = 1 + (int)(sp.leader * 7);                          // the trunk of a tree with a leader carries limbs all the way up
+    float turn = rnd(q, 3) * 2 * PI;
+    for (int i : 0..tips + sides) {
+        u32 c = key(q, 10 + (u32)i);
+        bool on = i == 0 && rnd(q, 5) < sp.leader;                              // the leader: the one that goes straight on
+        float t = i < tips ? 1 : mixf(level == g.top ? (g.clear > 1.2f ? .55f : .15f) : .35f, .92f, (float)(i - tips + .5f) / (float)sides);
+        int a = (int)(t * N); if (a >= N) a = N;
+        float ft = t * N - a;
+        vec3 at = a < N ? path[a].p.mix(path[a + 1].p, ft) : path[N].p, dd = dir[a];
+        turn += 2.4f + .5f * bell(c, 1);                                        // (the golden angle: no branch sits right above another)
+        float open = on ? .08f : between(c, 2, sp.open_lo, sp.open_hi) * (i < tips ? .75f : 1);
+        vec3 s = dd.side(), b = dd.cross(s), out = s * cosf(turn) + b * sinf(turn), nd = dd * cosf(open) + out * sinf(open);
+        if (level > 1) nd.y = fmaxf(nd.y, sp.droop > 0 && level < 5 ? -.15f : .12f);
+        float l = (level == g.top ? len / g.clear : len) * between(c, 3, sp.shrink_lo, sp.shrink_hi) * (on ? 1.05f : i < tips ? 1 : level == g.top ? mixf(1.0f, .7f, t) : .8f);
+        float rr = r * mixf(1, taper, t) * (on ? .92f : i < tips ? .74f : .5f);
+        grow(g, at - nd * (rr * .5f), nd.norm(), l, rr, level - 1, c);
+    }
+}
+void build(Kit *k, Tree *t) {
+    Species *sp = species(t.species);
+    float H = t.height > 0 ? t.height : (t.age == old ? sp.old : t.age == mature ? sp.mature : t.age == young ? sp.young : sp.young * .5f) * between(k.seed, 1, .9f, 1.1f);
+    Grow g = {k, sp, H, vec3(0, H * .62f, 0), t.leaves * (1 - .5f * k.condition) * (t.look == bare ? .42f : 1), t.dry ? "leaf/dry" : cards(sp.leaves, sp.bark, t.look), k.detail < .2f ? 3 : k.detail < .5f ? 2 : k.detail < .9f ? 1 : 0, 5, 1, 0, 0};
+    int levels = t.age == sapling ? 3 : t.age == young ? 4 : 5, stems = t.stems > 1 ? t.stems : 1;
+    g.top = levels; g.clear = t.clear > 0 ? t.clear : 1; g.dead = t.dead; g.card = H / (sp.old * 1.05f);          // (a tree higher than its kind usually gets has the same number of twigs: each carries more)
+    float r = (.012f * H + .05f) * (t.age == old ? 1.3f : t.age == young ? .72f : 1) * (stems > 1 ? .72f : 1) * (t.girth > 0 ? t.girth : 1), len = H * sp.trunk * g.clear, to = rnd(k.seed, 4) * 2 * PI;
+    vec3 dir[5], at[5];
+    for (int i : 0..stems) {
+        float a = to + 2.4f * i, o = t.lean + (stems > 1 ? .13f + .10f * rnd(k.seed, 60 + (u32)i) : 0);
+        dir[i] = vec3(.03f * bell(k.seed, 2) + sinf(o) * cosf(a), cosf(o), .03f * bell(k.seed, 3) + sinf(o) * sinf(a)).norm(); at[i] = stems > 1 ? vec3(cosf(a), 0, sinf(a)) * (r * 1.25f) : vec3(0, 0, 0);
+    }
+    float top = (stems > 1 ? .35f : .97f) * flare_top(stems > 1 ? r * 1.9f : r); g.from = top;
+    if (k.detail >= .2f) k.flare(sp.bark, stems > 1 ? r * 1.9f : r, stems > 1 ? vec3(0, 0, 0) : dir[0] * (1 / dir[0].y), sp.ribs, sp.flare * (t.age == old ? 1.25f : t.age == young ? .6f : 1), key(k.seed, 501), true);
+    else k.flare(sp.bark, stems > 1 ? r * 1.9f : r, stems > 1 ? vec3(0, 0, 0) : dir[0] * (1 / dir[0].y), 4, sp.flare, key(k.seed, 501), false);
+    // the crown's heart is where its leaves are, not where the species' height says (a tree comes out lower than that: with the heart above its top every leaf faced down). So it grows once to be measured
+    Kit m = {}; m.seed = k.seed; m.detail = k.detail;
+    Grow t0 = g; t0.k = &m;
+    for (int i : 0..stems) grow(&t0, at[i] + dir[i] * top, dir[i], len, r, levels, key(k.seed, 77 + (u32)i * 1000));
+    vec3 sum = vec3(0, 0, 0); int cnt = 0;
+    for (Mesh *q : m.mesh) if (!strcmp(q.mat, g.leaf)) for (Vtx *v : q.v) { sum = sum + v.p; cnt++; }
+    if (cnt > 0) g.heart = sum * (1.f / cnt);
+    for (int i : 0..stems) grow(&g, at[i] + dir[i] * top, dir[i], len, r, levels, key(k.seed, 77 + (u32)i * 1000));
+    k.foot = .4f;
+}
+// a bush: a handful of stems from one root, each a small branching thing of its own
+struct Bush { char species[24]; float height [[clamp(.2f, 6)]]; int stems [[clamp(2, 12)]]; Look look; };
+Bush bush_def = {"beech", 1.6f, 6};
+void build_bush(Kit *k, Bush *b) {
+    Species sp = *species(b.species);
+    float H = b.height * between(k.seed, 1, .85f, 1.15f);
+    sp.leaf = H * .36f; sp.leader = .1f;
+    Grow g = {k, &sp, H, vec3(0, H * .35f, 0), b.look == bare ? .5f : 1, cards(sp.leaves, sp.bark, b.look), k.detail < .2f ? 2 : 1, 5, 1, 0, 0};
+    for (int i : 0..b.stems) {
+        u32 q = key(k.seed, 40 + (u32)i); float a = 2.4f * i + rnd(q, 1), o = between(q, 2, .15f, .75f);
+        grow(&g, vec3(cosf(a) * .05f * H, 0, sinf(a) * .05f * H), vec3(cosf(a) * o, 1, sinf(a) * o).norm(), H * between(q, 3, .34f, .52f), .012f * H + .006f, 3, q);
+    }
+    k.foot = H * .3f;
+}
+// a shrub, by the way it grows: many stems from one stool; each a curved shoot with side shoots, and leaves from where the light reaches them, which at the edge of a bush is the ground.
+//   hazel: straight rods that lean apart, open below. bramble: canes that arch over and touch the ground. broom: a brush of thin upright twigs. hawthorn: crooked, dense, thorny, as wide as it is high.
+enum Habit { hazel, bramble, broom, hawthorn };
+struct Shrub { Habit habit; float height [[clamp(.3f, 6), comment("metres")]]; float wide [[clamp(.3f, 3), comment("its width as a share of the usual")]]; Look look; };
+Shrub shrub_def = {hazel, 2.6f, 1, leafy};
+struct Way { int stems; float lean_lo, lean_hi, arch, from, leaf, crook; int shoots; float shoot; const char *bark, *leaves; };      // lean: radians from upright; arch: how much a shoot bends over; from: where on a stem the leaves begin; leaf: metres of a spray; shoots: per stem, shoot: their length as a share
+Way way[] = {
+    {14, .08f, .62f, .30f, .22f, .46f, .10f, 5, .30f, "bark/grey",  "leaf/beech"},
+    {17, .62f, 1.25f, 1.65f, .04f, .34f, .10f, 4, .22f, "bark/dark",  "leaf/birch"},
+    {30, .05f, .55f, .10f, .25f, .30f, .06f, 3, .34f, "stem/broom", "leaf/broom"},
+    {10, .15f, 1.0f, .22f, .12f, .40f, .26f, 9, .42f, "bark/dark",  "leaf/oak"},
+};
+void leafy_shoot(Kit *k, Grow *g, Way *w, vec3 p, vec3 d, float len, float r, float from, float size, int every, u32 q, int depth) {
+    enum { N = 5 }; Ring path[N + 1]; vec3 dir[N + 1]; bool far = k.detail < .2f;
+    for (int i : 0..=N) {
+        float t = (float)i / N; path[i] = Ring(p, r * (1 - .75f * t), powf(sat(p.y / g.H), 1.3f) * .8f + .2f * t); dir[i] = d; if (i == N) break;
+        p = p + d * (len / N); if (p.y < .04f && i > 0) { p.y = .04f; if (d.y < 0) d.y = 0; }
+        d = (d + vec3(w.crook * bell(q, 10 + (u32)i), -w.arch * (1.0f / N) * (.4f + 1.4f * t), w.crook * bell(q, 20 + (u32)i))).norm();
+    }
+    if (!far || depth == 0) { if (far) { Ring h[2] = {path[0], path[N]}; k.tube(w.bark, h, 2, 3); } else k.tube(w.bark, path, N + 1, depth ? 3 : 5); }
+    int n = every; if (g.leaves > 0) for (int i : 0..n) {                      // sprays along it, one to each side in turn, and one at its end
+        u32 s = key(q, 200 + (u32)i); float t = i == n - 1 ? 1 : mixf(from, .95f, ((float)i + rnd(s, 1)) / (float)n), f = t * N; int a = (int)f; if (a >= N) a = N - 1; if (rnd(s, 2) > g.leaves) continue;
+        vec3 at = path[a].p.mix(path[a + 1].p, f - a), u = dir[a], sd = u.side(), b = u.cross(sd); float an = 2.4f * i + rnd(s, 3), op = i == n - 1 ? .1f : between(s, 4, .5f, 1.0f);
+        vec3 nd = (u * cosf(op) + (sd * cosf(an) + b * sinf(an)) * sinf(op)).norm(); nd.y = fmaxf(nd.y, -.25f);
+        spray(g, at, nd.norm(), size * between(s, 5, .75f, 1.2f) * (1.05f - .25f * t), s, path[a].wind + .1f);
+    }
+    if (depth < 1) for (int i : 0..w.shoots) {
+        u32 s = key(q, 400 + (u32)i); float t = mixf(fmaxf(from, .12f), .9f, ((float)i + .6f * rnd(s, 1)) / (float)w.shoots), f = t * N; int a = (int)f; if (a >= N) a = N - 1; if (far && (i & 1)) continue;
+        vec3 at = path[a].p.mix(path[a + 1].p, f - a), u = dir[a], sd = u.side(), b = u.cross(sd); float an = 2.4f * i + 6 * rnd(s, 3), op = between(s, 4, .45f, .95f);
+        leafy_shoot(k, g, w, at, (u * cosf(op) + (sd * cosf(an) + b * sinf(an)) * sinf(op) + vec3(0, .12f, 0)).norm(), len * w.shoot * between(s, 5, .7f, 1.25f) * (1.15f - .5f * t), r * .45f, .15f, size, far ? 3 : 4, s, depth + 1);
+    }
+}
+void build_shrub(Kit *k, Shrub *b) {
+    Way w = way[b.habit]; float H = b.height * between(k.seed, 1, .9f, 1.12f); bool far = k.detail < .2f;
+    Species sp = *species("beech");
+    const char *leaf = b.look == bare ? (b.habit == broom ? w.leaves : "twig/dark") : cards(w.leaves, w.bark, b.look);
+    Grow g = {k, &sp, H, vec3(0, H * (b.habit == bramble ? .10f : .34f), 0), b.look == bare && b.habit != broom ? .7f : 1, leaf, 0, 5, 1, 0, 0};
+    float size = w.leaf * (far ? 1.7f : 1) * (b.look == leafy ? 1 : 1.15f), len = H * (b.habit == bramble ? 1.75f : b.habit == hawthorn ? .98f : 1.04f);
+    int stems = far ? (w.stems * 2 + 2) / 3 : w.stems;
+    for (int i : 0..stems) {
+        u32 q = key(k.seed, 40 + (u32)i); float a = 2.4f * i + .7f * rnd(q, 1), in = (float)i / (float)stems, o = mixf(w.lean_lo, w.lean_hi, powf(in, .8f)) * b.wide * between(q, 2, .8f, 1.15f); if (o > 1.35f) o = 1.35f;
+        float r = (.010f + .006f * H) * between(q, 3, .7f, 1.3f) * (b.habit == broom ? .5f : b.habit == hawthorn ? 1.7f : 1);
+        leafy_shoot(k, &g, &w, vec3(cosf(a), 0, sinf(a)) * (H * .09f * sqrtf(in)), vec3(cosf(a) * sinf(o), cosf(o), sinf(a) * sinf(o)), len * between(q, 4, .78f, 1.06f) * (1 - .18f * in), r, w.from * (1 - .7f * in), size, far ? 5 : b.habit == broom ? 5 : 6, q, 0);
+    }
+    k.foot = H * .2f;
+}
+int main() {
+    recipe("vegetation/bush", "a bush of a species: many stems from one root", bush_def, build_bush);
+    recipe("vegetation/tree", "a tree of a species, by age and season", def, build);
+    preset("plane", "{species: 'plane'}"); preset("pin_oak", "{species: 'pin_oak'}"); preset("linden", "{species: 'linden'}"); preset("honey_locust", "{species: 'honey_locust'}");
+    preset("oak", "{species: 'oak'}"); preset("alder", "{species: 'alder'}"); preset("beech", "{species: 'beech'}"); preset("birch", "{species: 'birch'}"); preset("pine", "{species: 'pine'}");
+    preset("winter", "{look: 'bare'}"); preset("blossom", "{look: 'white'}"); preset("autumn", "{dry: true, leaves: .7}"); preset("sapling", "{age: 'sapling'}");
+   recipe("vegetation/shrub", "a bush by its habit: hazel, bramble, broom, hawthorn", shrub_def, build_shrub);
+    preset("bramble", "{habit: 'bramble', height: 1.1}"); preset("broom", "{habit: 'broom', height: 1.5}"); preset("hawthorn", "{habit: 'hawthorn', height: 2.8}");
+}

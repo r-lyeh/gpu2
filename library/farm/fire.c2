@@ -1,0 +1,17 @@
+// farm/fire: what fires burn in: a ring of stones with logs in it, an iron basket on legs. The flames are the renderer's (src/fire.c)
+#import "core/kit"
+#import "farm/yard"
+struct Camp { float r [[clamp(.3f, 1.5f)]]; }; Camp camp_def = {.62f};
+void build_camp(Kit *k, Camp *c) {
+    int n = 11; for (int i : 0..n) { u32 q = key(k.seed, (u32)i); float a = 2 * PI * (i + .3f * rnd(q, 1)) / n, s = between(q, 2, .10f, .17f); stone(k, i % 3 ? "stone/dark" : "stone/wall", vec3(cosf(a) * c.r, s * .35f, sinf(a) * c.r), vec3(s * 1.2f, s * .8f, s), q, .4f); }
+    vec2 ash[3] = {vec2(c.r * .95f, .01f), vec2(c.r * .5f, .06f), vec2(.01f, .08f)}; k.lathe("stone/gap", ash, 3, 0, 0, 0, 12); for (int i : 0..6) { float a = 2 * PI * i / 6 + rnd(k.seed, 30 + (u32)i), l = c.r * .82f; Ring p[2] = {Ring(vec3(cosf(a) * l, .07f, sinf(a) * l), .055f, 0), Ring(vec3(-cosf(a) * .05f, .40f, -sinf(a) * .05f), .045f, 0)}; k.tube(i & 1 ? "bark/dark" : "wood/dark", p, 2, 6, true); }
+    for (int s : 0..2) { float a = .8f + 2.2f * s, x = cosf(a) * (c.r + 1.15f), z = sinf(a) * (c.r + 1.15f), dx = -sinf(a) * .75f, dz = cosf(a) * .75f; Ring p[2] = {Ring(vec3(x - dx, .19f, z - dz), .20f, 0), Ring(vec3(x + dx, .19f, z + dz), .185f, 0)}; k.tube("bark/oak", p, 2, 9, true); }      // to sit on
+    k.foot = c.r;
+}
+struct Brazier { float height [[clamp(.5f, 2)]]; }; Brazier brazier_def = {1.15f};
+void build_brazier(Kit *k, Brazier *b) {
+    float H = b.height; const char *m = "metal/cast_iron"; for (int i : 0..3) { float a = 2 * PI * i / 3; Ring p[3] = {Ring(vec3(cosf(a) * .34f, -.05f, sinf(a) * .34f), .020f, 0), Ring(vec3(cosf(a) * .12f, H * .55f, sinf(a) * .12f), .018f, 0), Ring(vec3(cosf(a) * .22f, H - .16f, sinf(a) * .22f), .018f, 0)}; k.tube(m, p, 3, 5); }
+    for (int r : 0..3) { float y = H - .18f + .15f * r, R = .20f + .045f * r; vec2 g[4] = {vec2(R - .012f, 0), vec2(R + .012f, 0), vec2(R + .012f, .028f), vec2(R - .012f, .028f)}; k.lathe(m, g, 4, 0, 0, y, 14); } for (int i : 0..9) { float a = 2 * PI * i / 9; Ring p[2] = {Ring(vec3(cosf(a) * .20f, H - .18f, sinf(a) * .20f), .010f, 0), Ring(vec3(cosf(a) * .30f, H + .16f, sinf(a) * .30f), .010f, 0)}; k.tube(m, p, 2, 4); }
+    vec2 coal[3] = {vec2(.21f, 0), vec2(.14f, .10f), vec2(.01f, .13f)}; k.lathe("stone/gap", coal, 3, 0, 0, H - .16f, 9); k.foot = .4f;
+}
+int main() { recipe("farm/camp", "a fire's place: a ring of stones, logs, two trunks to sit on", camp_def, build_camp); recipe("farm/brazier", "an iron basket on three legs", brazier_def, build_brazier); }

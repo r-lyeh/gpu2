@@ -1,0 +1,374 @@
+// material.c2: what the material roles look like. A recipe only says "bark/pale" or "metal/cast_iron"; this file decides what that is, so another file with the same names is another style.
+// A role is a colour (linear), a roughness, a metallic and, for some, a pattern: a square tile made here in code (colour, relief, roughness, and a cut-out for leaves).
+// A name that is not in the table falls back to its family: "bark/oak" is "bark".
+#import "core/kit"
+
+[[export]] enum Pattern { PLAIN, ASPHALT, PAVING, CONCRETE, BARK, STONE, WOOD, LEAVES, SOIL, NEEDLES, BIRCH, FERN, TWIGS, BLOSSOM, LITTER, BLADE, SPIKE, OAK, BEECH, BIRCHLEAF, OAKBARK, BEECHBARK, PINEBARK, SCALES, SHINGLE, HAY, DRYSTONE, ASHLAR };
+[[export]] struct Material { const char *name; vec3 rgb; float rough, metal; Pattern pattern; float tile; bool two_sided; };       // tile: metres one copy of the pattern covers
+
+Material table[] = {
+    // name               colour (linear)          rough  metal  pattern    tile
+    {"asphalt",           {0.060, 0.060, 0.062},   0.92,  0,     ASPHALT,   2.0},
+    {"paving",            {0.250, 0.240, 0.225},   0.88,  0,     PAVING,    3.0},      // 1.5 m slabs, two each way
+    {"concrete",          {0.340, 0.330, 0.310},   0.85,  0,     CONCRETE,  2.0},
+    {"soil",              {0.085, 0.060, 0.042},   0.95,  0,     SOIL,      1.0},
+    {"stone",             {0.230, 0.215, 0.195},   0.90,  0,     STONE,     1.5},
+    {"bark/pale",         {0.330, 0.300, 0.250},   0.90,  0,     BARK,      0.8},      // plane trees: it flakes in patches
+    {"bark/grey",         {0.190, 0.170, 0.150},   0.95,  0,     BARK,      0.6},
+    {"bark/dark",         {0.105, 0.085, 0.070},   0.95,  0,     BARK,      0.5},
+    {"bark/moss",              {0.048, 0.074, 0.020},   0.95,  0,     SOIL,      1.0},
+    {"leaf",              {0.080, 0.160, 0.035},   0.60,  0,     LEAVES,    1, true},
+    {"bark/oak",          {0.125, 0.105, 0.084},   0.95,  0,     OAKBARK,   1.0},      // deep furrows between ridges that part and meet again
+    {"bark/beech",        {0.215, 0.205, 0.185},   0.85,  0,     BEECHBARK, 1.0},      // smooth and grey as an elephant's leg
+    {"bark/birch",        {0.480, 0.460, 0.420},   0.80,  0,     BIRCH,     0.7},
+    {"bark/pine",         {0.235, 0.130, 0.075},   0.92,  0,     PINEBARK,  1.0},
+    {"bark/spruce",       {0.135, 0.100, 0.080},   0.95,  0,     SCALES,    1.0},
+    {"stem/broom",        {0.060, 0.090, 0.030},   0.80,  0,     PLAIN,     1},        // broom: its twigs are green and do the leaves' work
+    {"leaf/broom",        {0.070, 0.118, 0.034},   0.70,  0,     NEEDLES,   1, true},
+    {"leaf/oak",          {0.066, 0.118, 0.026},   0.60,  0,     OAK,       1, true},
+    {"leaf/beech",        {0.072, 0.142, 0.028},   0.55,  0,     BEECH,     1, true},
+    {"leaf/birch",        {0.105, 0.165, 0.040},   0.55,  0,     BIRCHLEAF,   1, true},
+    {"needle/spruce",     {0.026, 0.058, 0.026},   0.60,  0,     NEEDLES,   1, true},
+    {"needle/pine",       {0.042, 0.076, 0.036},   0.60,  0,     NEEDLES,   1, true},
+    {"needle/fern",       {0.062, 0.112, 0.026},   0.60,  0,     FERN,      1, true},
+    {"twig/dark",         {0.120, 0.088, 0.066},   0.90,  0,     TWIGS,     1, true},      // a branch's end without its leaves: a tree in winter
+    {"twig/grey",         {0.160, 0.130, 0.105},   0.90,  0,     TWIGS,     1, true},
+    {"twig/birch",        {0.150, 0.088, 0.078},   0.90,  0,     TWIGS,     1, true},      // (thin, and purple brown: a birch wood in winter has that haze)
+    {"blossom/white",     {0.640, 0.610, 0.560},   0.70,  0,     BLOSSOM,   1, true},      // hawthorn, blackthorn, wild cherry: the flowers come before the leaves
+    {"blossom/pink",      {0.640, 0.430, 0.450},   0.70,  0,     BLOSSOM,   1, true},
+    {"litter/tan",        {0.300, 0.180, 0.085},   0.85,  0,     LITTER,    1, true},      // dead leaves on the ground
+    {"litter/brown",      {0.220, 0.105, 0.040},   0.85,  0,     LITTER,    1, true},
+    {"litter/dark",       {0.080, 0.050, 0.030},   0.90,  0,     LITTER,    1, true},
+    {"litter/gold",       {0.420, 0.250, 0.050},   0.80,  0,     LITTER,    1, true},
+    {"fur/roe",           {0.150, 0.090, 0.050},   0.90,  0,     PLAIN,     1},        // a roe deer in its summer coat: fox red
+    {"fur/dark",          {0.050, 0.028, 0.018},   0.60,  0,     PLAIN,     1},
+    {"fur/white",         {0.620, 0.560, 0.470},   0.90,  0,     PLAIN,     1},
+    {"wood/rotten",       {0.300, 0.190, 0.095},   0.90,  0,     PLAIN,     1},
+    {"fungus",            {0.560, 0.420, 0.250},   0.90,  0,     PLAIN,     1},
+    {"cap/red",           {0.480, 0.030, 0.016},   0.40,  0,     PLAIN,     1},
+    {"cap/brown",         {0.210, 0.105, 0.042},   0.55,  0,     PLAIN,     1},
+    {"stalk",             {0.560, 0.520, 0.430},   0.80,  0,     PLAIN,     1},
+    {"reed/head",         {0.062, 0.036, 0.018},   0.90,  0,     PLAIN,     1},
+    {"wood/drift",        {0.400, 0.375, 0.330},   0.90,  0,     WOOD,      2.0},      // by the sea (vegetation/shore)
+    {"shore/shell",       {0.640, 0.570, 0.480},   0.55,  0,     PLAIN,     1},
+    {"shore/shell_b",     {0.440, 0.290, 0.230},   0.55,  0,     PLAIN,     1},
+    {"shore/star",        {0.520, 0.170, 0.055},   0.80,  0,     PLAIN,     1},
+    {"shore/wrack",       {0.050, 0.042, 0.018},   0.45,  0,     BLADE,     1},
+    {"shore/wrack_b",     {0.085, 0.095, 0.022},   0.45,  0,     BLADE,     1},
+    {"shore/marram",      {0.190, 0.215, 0.110},   0.70,  0,     BLADE,     1, true},
+    {"shore/kelp",        {0.110, 0.090, 0.022},   0.45,  0,     BLADE,     1, true},
+    {"shore/kelp_b",      {0.085, 0.100, 0.028},   0.45,  0,     BLADE,     1, true},
+    {"reed",              {0.112, 0.150, 0.048},   0.60,  0,     BLADE,     1, true},
+    {"lily",              {0.050, 0.110, 0.034},   0.35,  0,     BLADE,     1, true},
+    {"petal/white",       {0.740, 0.720, 0.690},   0.60,  0,     BLADE,     1, true},
+    {"leaf/foxglove",     {0.070, 0.120, 0.036},   0.60,  0,     BLADE,     1, true},
+    {"foxglove",          {0.380, 0.115, 0.260},   0.60,  0,     SPIKE,     1, true},
+    {"leaf/dry",          {0.300, 0.170, 0.040},   0.75,  0,     LEAVES,    1, true},
+    {"wood",              {0.230, 0.135, 0.070},   0.65,  0,     WOOD,      1.0},
+    {"wood/weathered",    {0.205, 0.190, 0.168},   0.90,  0,     WOOD,      1.6},      // boards and rails that have stood in the rain for years: silver grey
+    {"wood/pale",         {0.270, 0.232, 0.180},   0.90,  0,     WOOD,      1.6},
+    {"wood/dark",         {0.105, 0.085, 0.066},   0.90,  0,     WOOD,      1.6},
+    {"wood/door",         {0.110, 0.145, 0.150},   0.75,  0,     WOOD,      1.2},      // painted a long time ago
+    {"wood/frame",        {0.480, 0.465, 0.420},   0.70,  0,     WOOD,      1.2},
+    {"roof",              {0.165, 0.150, 0.135},   0.92,  0,     SHINGLE,   2.0},      // split wooden shingles
+    {"hay",               {0.360, 0.275, 0.115},   0.95,  0,     HAY,       1.2},
+    {"hay/dark",          {0.085, 0.063, 0.028},   0.95,  0,     HAY,       1.2},      // (in the barn's own dark)
+    {"stone/wall",        {0.215, 0.200, 0.180},   0.92,  0,     STONE,     1.5},
+    {"stone/pale",        {0.300, 0.285, 0.255},   0.92,  0,     STONE,     1.5},
+    {"stone/moss",        {0.118, 0.128, 0.066},   0.95,  0,     STONE,     1.5},      // the top of an old wall
+    {"stone/dark",        {0.135, 0.128, 0.118},   0.92,  0,     STONE,     1.5},
+    {"stone/far",         {0.235, 0.220, 0.198},   0.92,  0,     DRYSTONE,  1.0},      // a whole dry stone wall as one picture: from some metres off
+    {"house/stone",       {0.250, 0.232, 0.202},   0.92,  0,     DRYSTONE,  1.05},      // walls of field stones laid in mortar
+    {"castle/wall",       {0.232, 0.212, 0.180},   0.94,  0,     ASHLAR,    3.6},      // big old blocks, no two courses as high, worn round at their edges
+    {"castle/pale",       {0.300, 0.280, 0.240},   0.92,  0,     STONE,     2.2},      // what was cut with care: sills, corners, corbels
+    {"castle/lime",       {0.600, 0.585, 0.530},   0.88,  0,     STONE,     3.4},
+    {"house/lime",        {0.560, 0.535, 0.470},   0.90,  0,     STONE,     2.6},      // limewash, some winters old
+    {"house/step",        {0.270, 0.255, 0.228},   0.90,  0,     STONE,     1.2},
+    {"house/glass",       {0.022, 0.028, 0.032},   0.20,  0,     PLAIN,     1},        // a small dark room behind small panes
+    {"thatch",            {0.205, 0.165, 0.105},   0.97,  0,     HAY,       1.4},      // straw that has gone grey brown
+    {"slate",             {0.098, 0.104, 0.116},   0.70,  0,     SHINGLE,   1.6},
+    {"stone/gap",         {0.030, 0.027, 0.023},   1.00,  0,     STONE,     1.5},
+    {"leaf/alder",        {0.040, 0.092, 0.022},   0.50,  0,     BEECH,     1, true},
+    {"bark/alder",        {0.110, 0.096, 0.080},   0.95,  0,     SCALES,    0.8},
+    {"metal/cast_iron",   {0.050, 0.055, 0.052},   0.55,  0,     PLAIN,     1},        // painted: the paint is what is seen, so it is no metal to the light
+    {"metal/steel",       {0.560, 0.560, 0.550},   0.35,  1,     PLAIN,     1},
+    {"paint/red",         {0.420, 0.030, 0.022},   0.45,  0,     PLAIN,     1},
+    {"paint/yellow",      {0.600, 0.400, 0.030},   0.45,  0,     PLAIN,     1},
+    {"paint/white",       {0.620, 0.610, 0.570},   0.50,  0,     PLAIN,     1},
+    {"paint/black",       {0.030, 0.030, 0.032},   0.40,  0,     PLAIN,     1},
+    {"paint/faded",       {0.300, 0.110, 0.080},   0.75,  0,     PLAIN,     1},
+};
+[[export]] Material *material(const char *name) {
+    char n[64]; snprintf(n, sizeof n, "%s", name);
+    while (true) {
+        for (int i : 0..countof(table)) if (!strcmp(table[i].name, n)) return &table[i];
+        char *slash = strrchr(n, '/');
+        if (!slash) break;
+        *slash = 0;
+    }
+    static Material none = {"?", {1, 0, 1}, 1, 0, PLAIN, 1};                    // (magenta: a role nobody has described yet)
+    return &none;
+}
+
+// ---- patterns: one point of a tile (u, v in 0..1, wrapping): how much the colour is multiplied, the relief's height (0..1), the roughness's change, the cover
+struct Point { vec3 tint; float h, rough, cover; };
+float wrap(float u, float v, float f, u32 s) {                                  // noise that repeats after f cells: on a torus, two circles in place of two lines
+    float a = u * 2 * PI, b = v * 2 * PI, r = f / (2 * PI);
+    return (noise(vec3(cosf(a) * r + 50, sinf(a) * r + 50, cosf(b) * r + 50), s) + noise(vec3(cosf(a) * r + 80, sinf(b) * r + 80, sinf(a) * r + 80), s + 9)) * .5f;
+}
+float fbm(float u, float v, float f, int n, u32 s) { float t = 0, a = .5f, m = 0; for (int i : 0..n) { t += a * wrap(u, v, f, s + (u32)i * 17); m += a; a *= .5f; f *= 2; } return sat((t / m - .5f) * 1.9f + .5f); }      // (stretched: a sum of noises stays near its middle)
+float cells(float u, float v, int n, u32 s, float *second, int m = n) {                    // the distance to the nearest of scattered points, and to the second one
+    float x = u * n, y = v * m, d1 = 9, d2 = 9;
+    int i = (int)floorf(x), j = (int)floorf(y);
+    for (int b : -1..=1) for (int a : -1..=1) {
+        u32 q = key(key(s, (u32)((i + a + n) % n)), (u32)((j + b + m) % m));
+        float dx = (float)(i + a) + rnd(q, 1) - x, dy = (float)(j + b) + rnd(q, 2) - y, d = sqrtf(dx * dx + dy * dy);
+        if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+    }
+    *second = d2;
+    return d1;
+}
+vec3 grey(float x) { return vec3(x, x, x); }
+Point point(Pattern p, float u, float v) {
+    Point o = {{1, 1, 1}, .5f, 1, 1};
+    if (p == ASPHALT) {
+        float d2, d = cells(u, v, 90, 3, &d2), big = fbm(u, v, 4, 4, 5);
+        o.h = sat(1 - d * 1.3f); o.tint = grey((.65f + .9f * o.h * rnd(key((u32)(u * 90), (u32)(v * 90)), 4)) * (.75f + .5f * big));
+        o.rough = 1 - .1f * o.h;
+    } else if (p == PAVING) {
+        float x = u * 2, y = v * 2, fx = fabsf(x - floorf(x) - .5f), fy = fabsf(y - floorf(y) - .5f), gap = smooth(.488f, .496f, fmaxf(fx, fy));
+        u32 slab = key((u32)x, (u32)y + 7);
+        float n = fbm(u, v, 6, 5, 21), g = fbm(u, v, 60, 2, 31);
+        o.h = (1 - gap) * (.8f + .12f * n + .08f * g);
+        o.tint = grey((.82f + .3f * rnd(slab, 1)) * (.72f + .56f * n) * (.9f + .2f * g) * (1 - .72f * gap));
+        float d2, gum = 1 - smooth(.10f, .16f, cells(u, v, 40, 44, &d2)); u32 spot = key((u32)(u * 40), (u32)(v * 40)); if (rnd(spot, 1) < .10f) o.tint = o.tint * (1 - .4f * gum);          // spots where people stood
+    } else if (p == CONCRETE) {
+        float n = fbm(u, v, 4, 6, 51), d2, d = cells(u, v, 26, 53, &d2), hole = (1 - smooth(.05f, .16f, d)) * smooth(.5f, .62f, n);
+        o.h = .7f + .2f * n - .6f * hole; o.tint = grey((.72f + .55f * n) * (1 - .5f * hole));
+    } else if (p == BARK) {                                                     // long plates between cracks, stretched along the trunk (v)
+        float w = fbm(u, v, 5, 3, 61) * .22f, d2, d = cells(u + w * .5f - floorf(u + w * .5f), v, 11, 63, &d2, 3), f = fbm(u, v, 22, 3, 67);
+        float crack = 1 - smooth(.03f, .30f, d2 - d), flake = smooth(.48f, .60f, fbm(u, v, 3, 3, 69));
+        o.h = (1 - crack) * (.55f + .35f * f) + .1f * f;
+        o.tint = vec3(1, .97f, .90f) * ((.62f + .5f * f) * (1 - .55f * crack) * (.72f + .55f * flake));
+    } else if (p == OAKBARK) {                                                  // the ridges run up the trunk, part and join: the furrows are the zero lines of a noise much longer than it is wide
+        float w = (fbm(u, v, 4, 3, 141) - .5f) * .10f, f = fbm(u, v, 30, 3, 143), x = u + w; x -= floorf(x);
+        float r1 = 1, d2, d = cells(x, v, 19, 145, &d2, 4), e2, e = cells(x, v + .13f - floorf(v + .13f), 36, 147, &e2, 11);
+        r1 = smooth(.02f, .42f, d2 - d); float r2 = smooth(.02f, .25f, e2 - e), top = r1 * (.78f + .22f * r2);
+        o.h = .85f * top + .15f * f; o.tint = vec3(1, .96f, .88f).mix(vec3(.92f, 1, .86f), smooth(.5f, .7f, fbm(u, v, 5, 3, 149))) * ((.22f + .95f * powf(top, .8f)) * (.72f + .50f * f));
+    } else if (p == BEECHBARK) {                                                // smooth: faint wrinkles across it, pale crusts of lichen, now and then the eye that a lost branch left
+        float f = fbm(u, v, 7, 5, 161), wr = fbm(u, v, 34, 2, 163), fine = wrap(u, v * 1, 70, 165), lichen = smooth(.60f, .66f, fbm(u, v, 6, 4, 167)), dark = smooth(.58f, .80f, fbm(u + .37f - floorf(u + .37f), v, 3, 4, 169));
+        float dx = fabsf(u - .62f) * 1.0f, dy = v - .40f, eye = sqrtf(dx * dx + dy * dy * 5), brow = 1 - smooth(.006f, .020f, fabsf(dy + .05f + 2.6f * dx * dx)); if (dx > .15f) brow = 0; float ring = (1 - smooth(.008f, .022f, fabsf(eye - .045f)));
+        o.h = .6f + .10f * wr + .05f * fine - .10f * brow - .06f * ring; o.tint = grey((.80f + .28f * f) * (.94f + .12f * wr) * (1 - .30f * dark) * (1 - .20f * brow) * (1 - .18f * ring)).mix(vec3(1.22f, 1.30f, 1.12f), .55f * lichen);
+    } else if (p == PINEBARK) {                                                 // plates of many thin leaves, like pieces of a puzzle, dark between them
+        float w = (fbm(u, v, 6, 3, 181) - .5f) * .09f, x = u + w - floorf(u + w), y = v + w - floorf(v + w), d2, d = cells(x, y, 9, 183, &d2, 5), f = fbm(u, v, 18, 4, 185); u32 plate = key((u32)(f * 5), 7);
+        float gap = smooth(.02f, .26f, d2 - d), layer = floorf(f * 5) / 5;
+        o.h = gap * (.55f + .35f * layer) + .10f * f; o.tint = vec3(1.05f, .95f, .84f).mix(vec3(.80f, .84f, .86f), smooth(.4f, .7f, layer)) * ((.20f + .85f * gap) * (.72f + .40f * layer + .20f * rnd(plate, 3)));
+    } else if (p == SCALES) {                                                   // a spruce: small round scales that lift at their edges
+        float d2, d = cells(u, v, 26, 201, &d2, 20), f = fbm(u, v, 9, 4, 203), e = smooth(.03f, .22f, d2 - d); u32 sc = key((u32)(u * 26), (u32)(v * 20) + 50);
+        o.h = e * (.5f + .4f * f); o.tint = vec3(1, .93f, .88f) * ((.40f + .65f * e) * (.70f + .6f * f) * (.9f + .2f * rnd(sc, 1)));
+    } else if (p == BIRCH) {                                                    // white and papery: dark dashes across it, strips that peel and curl off sideways with the tan inner bark behind them, black cracks low down (scene/flora.c2 darkens the foot)
+        float f = fbm(u, v, 9, 4, 101), d2, d = cells(u, v, 5, 103, &d2, 30), dash = (1 - smooth(.10f, .24f, d)) * smooth(.40f, .52f, f), patch = smooth(.70f, .76f, fbm(u, v, 3, 4, 107));
+        float band = fbm(u, v, 3, 2, 111) * .10f + v, y = band * 7, row = floorf(y), fy = y - row; u32 st = key((u32)((int)row % 7 + 7) , 113); float from = rnd(st, 1), wide = between(st, 2, .25f, .7f), du = u - from; du -= floorf(du);
+        float strip = du < wide && rnd(st, 3) < .75f ? 1.f : 0.f, edge = strip * (1 - smooth(.0f, .10f, fy)), under = strip * smooth(.06f, .10f, fy) * (1 - smooth(.10f, .30f, fy)), lip = strip * (1 - smooth(.012f, .03f, fabsf(du - wide)));
+        o.h = .6f + .12f * f - .22f * dash - .35f * patch + .25f * edge - .2f * under; o.tint = vec3(1, .98f, .94f).mix(vec3(1.0f, .74f, .52f), .75f * under) * ((.82f + .26f * f) * (1 - .78f * dash) * (1 - .84f * patch) * (1 - .45f * edge * (1 - fy)) * (1 - .3f * lip));
+    } else if (p == STONE) {
+        float n = fbm(u, v, 5, 6, 71), d2, d = cells(u, v, 5, 73, &d2), vein = (1 - smooth(.0f, .07f, d2 - d)) * smooth(.5f, .7f, fbm(u, v, 4, 2, 77)), lichen = smooth(.60f, .68f, fbm(u, v, 9, 3, 79));
+        o.h = .25f + .75f * n - .15f * vein;
+        o.tint = grey((.55f + .9f * n) * (1 - .3f * vein)).mix(vec3(1.15f, 1.18f, .85f), .55f * lichen);
+    } else if (p == WOOD) {
+        float x = u * 8, g = fbm(u, v * .12f, 40, 3, 81), kn = fbm(u, v, 3, 2, 83);
+        o.h = .5f + .5f * g; o.tint = vec3(1, .95f, .88f) * (.62f + .6f * g) * (.85f + .3f * kn); (void)x;
+    } else if (p == SHINGLE) {                                                  // eight courses, each over the next, no two shingles as wide or as grey
+        float y = v * 8, row = floorf(y), f = y - row, x = u * 14 + .5f * rnd(77, (u32)row), wob = .30f * (rnd(key(78, (u32)row), (u32)((int)x % 14)) - .5f); int c = (int)floorf(x + wob); u32 q = key(key(79, (u32)row), (u32)(c % 14)); float e = x + wob - c, gap = 1 - smooth(.02f, .07f, fminf(e, 1 - e)), low = smooth(.80f, .97f, f + .10f * (rnd(q, 2) - .5f)), g = fbm(u, v * .15f, 40, 3, 86);
+        o.h = sat(.30f + .55f * f - .5f * gap); o.tint = grey((.62f + .55f * rnd(q, 1)) * (.70f + .55f * g) * (1 - .65f * gap) * (1 - .60f * low));
+    } else if (p == DRYSTONE) {
+        float y = v * 6 + .10f * sinf(u * 2 * PI), row = floorf(y), f = y - row; u32 rk = key(177, (u32)((int)row + 6) % 6); float x = u * 3 + rnd(rk, 1), wob = .36f * (rnd(key(rk, (u32)((int)floorf(x) % 3)), 1) - .5f); int c = (int)floorf(x + wob); u32 q = key(rk, (u32)((c % 3 + 3) % 3) + 9); float e = x + wob - c, gx = fminf(e, 1 - e) / 3, gy = fminf(f, 1 - f) / 6, gap = 1 - smooth(.004f, .020f, fminf(gx, gy) + .012f * (fbm(u, v, 30, 2, 178) - .5f)), g = fbm(u, v, 20, 4, 179);
+        o.h = (1 - gap) * (.6f + .4f * g); o.tint = grey((.45f + .85f * rnd(q, 1)) * (.65f + .60f * g) * (1 - .85f * gap));
+    } else if (p == ASHLAR) {                                                   // 3.6 m of wall: seven courses between 40 and 66 cm, three to five blocks in each; now and then two flat stones in the place of one
+        const float edge[8] = {0, .118f, .282f, .404f, .560f, .688f, .866f, 1}; v += .006f * sinf(u * 4 * PI) + .004f * (fbm(u, v, 9, 2, 201) - .5f); v -= floorf(v); int row = 0; while (row < 6 && v >= edge[row + 1]) row++;
+        u32 rk = key(202, (u32)row); int m = 3 + (int)(rnd(rk, 1) * 2.99f); float x = u * m + rnd(rk, 2); int c = (int)floorf(x); float a = .40f * (rnd(rk, 10 + (u32)(c % m)) - .5f), b = .40f * (rnd(rk, 10 + (u32)((c + 1) % m)) - .5f); if (x < c + a) { c--; b = a; a = .40f * (rnd(rk, 10 + (u32)((c + m) % m)) - .5f); } else if (x > c + 1 + b) { c++; a = b; b = .40f * (rnd(rk, 10 + (u32)((c + 1) % m)) - .5f); }
+        u32 q = key(rk, 50 + (u32)((c + m) % m)); float y0 = edge[row], y1 = edge[row + 1]; if (rnd(q, 3) < .20f) { float cut = mixf(y0, y1, between(q, 4, .4f, .62f)); if (v < cut) y1 = cut; else { y0 = cut; q = key(q, 5); } }
+        float dx = fminf(x - c - a, c + 1 + b - x) / m * 3.6f, dy = fminf(v - y0, y1 - v) * 3.6f, wob = fbm(u, v, 24, 3, 203), r = between(q, 6, .05f, .13f), px = fmaxf(r - dx, 0), py = fmaxf(r - dy, 0), d = fminf(fminf(dx, dy), r - sqrtf(px * px + py * py)) + .045f * (wob - .5f);      // metres to the stone's edge, its corners worn round
+        float face = smooth(.010f, .075f, d), g = fbm(u, v, 18, 5, 204), big = fbm(u, v, 4, 3, 205), chip = smooth(.60f, .70f, fbm(u, v, 13, 3, 206)), lichen = smooth(.58f, .66f, fbm(u, v, 11, 3, 207)) * face, run = fbm(u, v * .12f, 26, 3, 208);
+        o.h = face * (.42f + .30f * rnd(q, 7) + .28f * g - .16f * chip); float t = rnd(q, 8); vec3 hue = t < .22f ? vec3(1.14f, .98f, .76f) : t < .40f ? vec3(.88f, .94f, 1.0f) : t < .52f ? vec3(1.12f, .92f, .80f) : vec3(1, 1, 1);
+        o.tint = (hue * ((.62f + .55f * rnd(q, 9)) * (.62f + .62f * g) * (1 - .22f * chip) * (.80f + .40f * big) * (.86f + .28f * run))).mix(vec3(1.30f, 1.32f, .98f), .50f * lichen).mix(vec3(.50f, .47f, .40f), 1 - face);
+    } else if (p == HAY) {
+        float a = fbm(u, v * .22f, 46, 3, 94), b = fbm(u * .3f, v, 40, 3, 95), c = fbm(u, v, 5, 3, 96); o.h = .5f * a + .5f * b; o.tint = vec3(1, .97f, .86f) * (.35f + .75f * fmaxf(a, b) + .35f * c);
+    } else if (p == SOIL) {
+        float n = fbm(u, v, 14, 5, 91), d2, d = cells(u, v, 22, 93, &d2), crumb = sat(1 - d * 1.6f) * smooth(.45f, .6f, n);
+        o.h = n * .7f + .3f * crumb; o.tint = vec3(1, .96f, .9f) * (.5f + n + .5f * crumb);
+    }
+    return o;
+}
+
+// ---- tiles as pixels: colour (sRGB, alpha = cover), normal, roughness and metallic as glTF wants them
+[[export]] struct Tile { int n; u8 *rgba, *normal, *mr; };
+[[export]] u8 srgb(float x) { x = sat(x); return (u8)((x <= .0031308f ? x * 12.92f : 1.055f * powf(x, 1 / 2.4f) - .055f) * 255 + .5f); }
+
+void draw_leaf(int n, Point *px, float x, float y, float a, float len, u32 q) {
+    float ca = cosf(a), sa = sinf(a), wid = len * between(q, 1, .28f, .40f), shade = between(q, 2, .62f, 1.35f), warm = rnd(q, 3);
+    int r = (int)len + 2;
+    for (int j : (int)y - r..(int)y + r..1) for (int i : (int)x - r..(int)x + r..1) {
+        if (i < 0 || j < 0 || i >= n || j >= n) continue;
+        float dx = (float)i - x, dy = (float)j - y, t = (dx * ca + dy * sa) / len, s = (-dx * sa + dy * ca) / wid;
+        if (t < 0 || t > 1) continue;
+        float edge = sinf(PI * powf(t, .75f));
+        if (fabsf(s) > edge) continue;
+        float rib = 1 - smooth(.02f, .10f, fabsf(s)), side = s / edge;
+        Point *o = &px[j * n + i];
+        o.tint = vec3(shade * (.92f + .35f * warm), shade, shade * (.95f - .3f * warm)) * (1 + .25f * rib - .12f * side);
+        o.h = .5f + .35f * side * side - .2f * rib; o.cover = 1; o.rough = 1;
+    }
+}
+void draw_twig(int n, Point *px, float x, float y, float a, float len, int level, u32 q) {
+    int steps = (int)len;
+    for (int s : 0..steps) {
+        float t = (float)s / (float)steps, w = (float)(level + 1) * (1.4f - .7f * t) * (float)n / 512;
+        float X = x + cosf(a) * (float)s, Y = y + sinf(a) * (float)s;
+        for (int j : (int)(Y - w)..=(int)(Y + w)..1) for (int i : (int)(X - w)..=(int)(X + w)..1)
+            if (i >= 0 && j >= 0 && i < n && j < n) px[j * n + i] = Point({1.1f, .55f, .8f}, .6f, 1, 1);
+    }
+    int kids = level == 2 ? 8 : level > 0 ? 6 : 0;
+    for (int c : 0..kids) {
+        u32 k = key(q, (u32)c + 5); float t = .25f + .75f * (float)c / (float)kids, sgn = c & 1 ? 1 : -1;
+        draw_twig(n, px, x + cosf(a) * len * t, y + sinf(a) * len * t, a + sgn * between(k, 1, .45f, .95f), len * between(k, 2, .42f, .60f) * (1.15f - .4f * t), level - 1, k);
+    }
+    int leaves = level == 2 ? 6 : 10;
+    for (int c : 0..leaves) {
+        u32 k = key(q, (u32)c + 50); float t = .2f + .8f * (float)(c + 1) / (float)leaves, sgn = c & 1 ? 1 : -1;
+        draw_leaf(n, px, x + cosf(a) * len * t, y + sinf(a) * len * t, a + (c == leaves - 1 ? 0 : sgn * between(k, 1, .4f, 1.1f)), (float)n * between(k, 2, .046f, .072f), k);
+    }
+}
+// a spray of leaves on twigs, the card at every branch tip: each leaf a pointed oval with a midrib, its own shade and tilt; drawn back to front
+void draw_leaves(int n, Point *px) {
+    for (int i : 0..n * n) { px[i] = Point({0, 0, 0}, .5f, 1, 0); }
+    draw_twig(n, px, n * .5f, n * .985f, -PI / 2, n * .56f, 2, 4242);
+}
+
+// a spray of one kind's own leaves, airy: twigs that branch twice, a leaf at every knot and daylight between them. An oak's have round lobes and sit in tufts at the twigs' ends, a beech's are ovals in two flat
+// rows, a birch's small and pointed on long thin twigs
+void own_leaf(int n, Point *px, float x, float y, float a, float len, Pattern kind, u32 q) {
+    float ca = cosf(a), sa = sinf(a), wid = len * (kind == OAK ? .34f : kind == BEECH ? .36f : .42f) * between(q, 1, .75f, 1.1f), shade = between(q, 2, .55f, 1.40f), warm = rnd(q, 3), curl = bell(q, 4) * .35f;
+    int r = (int)len + 2;
+    for (int j : (int)y - r..(int)y + r..1) for (int i : (int)x - r..(int)x + r..1) {
+        if (i < 0 || j < 0 || i >= n || j >= n) continue;
+        float dx = (float)i - x, dy = (float)j - y, t = (dx * ca + dy * sa) / len, s = (-dx * sa + dy * ca) / wid - curl * t * t;
+        if (t < 0 || t > 1) continue;
+        float edge = kind == OAK ? sinf(PI * powf(t, 1.15f)) * (.76f + .24f * cosf(t * 26)) : kind == BEECH ? sinf(PI * powf(t, .85f)) * (.95f + .05f * cosf(t * 40)) : t < .3f ? t / .3f : (1 - t) / .7f * (.9f + .1f * cosf(t * 50));
+        if (fabsf(s) > edge) continue;
+        float rib = 1 - smooth(.03f, .14f, fabsf(s)), side = s / fmaxf(edge, .05f);
+        Point *o = &px[j * n + i];
+        o.tint = vec3(shade * (.90f + .35f * warm), shade, shade * (.95f - .3f * warm)) * (1 + .22f * rib - .16f * side);
+        o.h = .5f + .35f * side * side - .2f * rib; o.cover = 1; o.rough = 1;
+    }
+}
+void own_twig(int n, Point *px, float x, float y, float a, float len, int level, Pattern kind, u32 q) {
+    int steps = (int)len; float bend = bell(q, 7) * (kind == BIRCHLEAF ? .8f : .45f), leaf = (float)n * (kind == OAK ? .064f : kind == BEECH ? .050f : .040f), gap = leaf * (kind == OAK ? .60f : .52f), next = gap * .5f; int c = 0;
+    for (int s : 0..steps) {
+        float t = (float)s / (float)steps, w = ((float)level * .8f + .5f) * (1.2f - .8f * t) * (float)n / 512, b = a + bend * t; x += cosf(b); y += sinf(b);
+        for (int j : (int)floorf(y - w + .5f)..=(int)floorf(y + w + .5f)..1) for (int i : (int)floorf(x - w + .5f)..=(int)floorf(x + w + .5f)..1) if (i >= 0 && j >= 0 && i < n && j < n) px[j * n + i] = Point({1.05f, .55f, .8f}, .6f, 1, 1);
+        if ((float)s < next) continue;
+        next += gap * (level > 0 ? 2.1f : 1); c++; u32 k = key(q, (u32)c + 40); float sgn = c & 1 ? 1 : -1;
+        if (level > 0 && t > .12f && t < .95f) { own_twig(n, px, x, y, b + sgn * between(k, 1, .5f, 1.0f), len * between(k, 2, .34f, .56f) * (1.2f - .55f * t), level - 1, kind, k); continue; }
+        if (kind == OAK && level == 0 && t < .35f) continue;
+        own_leaf(n, px, x, y, b + sgn * between(k, 3, .45f, 1.15f), leaf * between(k, 4, .75f, 1.2f), kind, k);
+    }
+    for (int e : 0..kind == OAK ? 4 : 1) { u32 k = key(q, (u32)e + 900); own_leaf(n, px, x, y, a + bend + (kind == OAK ? ((float)e - 1.5f) * .62f : 0), leaf * between(k, 4, .9f, 1.25f), kind, k); }
+}
+void draw_own(int n, Point *px, Pattern kind) {
+    for (int i : 0..n * n) px[i] = Point({0, 0, 0}, .5f, 1, 0);
+    own_twig(n, px, n * .5f, n * .99f, -PI / 2, n * .84f, 2, kind, kind == OAK ? 911 : kind == BEECH ? 313 : 515);
+}
+
+// the same spray in winter: twigs that branch once more, nothing on them; and in spring: flowers in tufts along the twigs, a few first leaves
+void draw_bare(int n, Point *px, float x, float y, float a, float len, int level, u32 q, bool bloom) {
+    float bend = bell(q, 7) * .5f; int steps = (int)len;
+    for (int s : 0..steps) {
+        float t = (float)s / (float)steps, w = fmaxf(level >= 3 ? 1.1f - .7f * t : level == 2 ? .6f - .5f * t : 0, 0) * (float)n / 256, b = a + bend * t;
+        x += cosf(b); y += sinf(b);
+        for (int j : (int)floorf(y - w + .5f)..=(int)floorf(y + w + .5f)..1) for (int i : (int)floorf(x - w + .5f)..=(int)floorf(x + w + .5f)..1)
+            if (i >= 0 && j >= 0 && i < n && j < n) px[j * n + i] = bloom ? Point({.16f, .13f, .11f}, .4f, 1, 1) : Point({1.1f - .2f * t, 1.05f - .2f * t, 1 - .2f * t}, .6f, 1, 1);
+        int every = steps / (level == 3 ? 7 : level == 2 ? 6 : 5);
+        if (level > 0 && every > 0 && s > steps / 6 && s % every == every - 1) { u32 k = key(q, 20 + (u32)s); float sgn = s / every & 1 ? 1 : -1; draw_bare(n, px, x, y, b + sgn * between(k, 1, .40f, .85f), len * between(k, 2, .38f, .58f) * (1.15f - .45f * t), level - 1, k, bloom); }
+        if (bloom && level < 3 && s % 6 == 3) {
+            u32 k = key(q, 700 + (u32)s); float R = (float)n * between(k, 1, .010f, .019f), X = x + bell(k, 2) * R, Y = y + bell(k, 3) * R, sh = between(k, 4, .85f, 1.12f); bool leaf = rnd(k, 5) < .10f;
+            for (int j : (int)(Y - R)..=(int)(Y + R)..1) for (int i : (int)(X - R)..=(int)(X + R)..1) {
+                float dx = ((float)i - X) / R, dy = ((float)j - Y) / R, r = sqrtf(dx * dx + dy * dy), five = .80f + .20f * cosf(5 * atan2f(dy, dx));
+                if (i < 0 || j < 0 || i >= n || j >= n || r > five) continue;
+                px[j * n + i] = leaf ? Point({.30f * sh, .50f * sh, .12f * sh}, .5f, 1, 1) : r < .22f ? Point({1.0f, .85f, .40f}, .5f, 1, 1) : Point({sh * (.85f + .2f * r), sh * (.83f + .2f * r), sh * (.80f + .22f * r)}, .6f + .3f * r, 1, 1);
+            }
+        }
+    }
+}
+
+// a branch of a spruce or pine from above: twigs in one plane, thick with needles
+void draw_needles(int n, Point *px, float x, float y, float a, float len, int level, u32 q) {
+    int steps = (int)(len * .62f);
+    for (int s : 0..steps) {
+        float t = (float)s / (float)steps, X = x + cosf(a) * len * t, Y = y + sinf(a) * len * t;
+        for (int side : 0..2) {
+            u32 k = key(q, (u32)(s * 2 + side)); float b = a + (side ? 1 : -1) * between(k, 1, .55f, 1.05f), l = (float)n * between(k, 2, .026f, .040f) * (1.05f - .45f * t), sh = between(k, 3, .55f, 1.4f) * (.8f + .5f * t);
+            for (int i : 0..(int)l + 1) {
+                int ix = (int)(X + cosf(b) * (float)i), iy = (int)(Y + sinf(b) * (float)i);
+                for (int w : 0..(i * 2 < (int)l ? 2 : 1)) if (ix + w >= 0 && iy >= 0 && ix + w < n && iy < n) px[iy * n + ix + w] = Point({sh * 1.05f, sh, sh * .95f}, .5f + .3f * (float)i / l, 1, 1);
+            }
+        }
+    }
+    if (level <= 0) return;
+    for (int c : 0..level == 2 ? 12 : 4) {
+        u32 k = key(q, 900 + (u32)c); float t = .06f + .9f * (float)c / (level == 2 ? 12.f : 4.f), sgn = c & 1 ? 1 : -1;
+        draw_needles(n, px, x + cosf(a) * len * t, y + sinf(a) * len * t, a + sgn * between(k, 1, .75f, 1.0f), len * between(k, 2, .40f, .50f) * (1.12f - .80f * t), level - 1, k);
+    }
+}
+
+// a frond from above: a rib with a pair of narrow leaflets at every step, longest in the lower middle, daylight between them
+void draw_frond(int n, Point *px) {
+    for (int i : 0..n * n) px[i] = Point({0, 0, 0}, .5f, 1, 0);
+    enum { PAIRS = 15 };
+    for (int p : 0..PAIRS) for (int s : 0..2) {
+        u32 k = key(5150, (u32)(p * 2 + s)); float t = ((float)p + .5f * (float)s) / PAIRS, y0 = n * (.97f - .93f * t), len = n * .49f * powf(sinf(PI * powf(.12f + .86f * t, .75f)), .8f) * between(k, 1, .9f, 1.05f), wid = n * .024f * (1.15f - .5f * t), dir = s ? 1.f : -1.f, sh = between(k, 2, .8f, 1.2f);
+        for (int i : 0..(int)len + 1) {
+            float f = (float)i / fmaxf(len, 1), w = wid * powf(1 - f, .45f) * (.80f + .20f * sinf((float)i * 1.3f)), X = n * .5f + dir * (float)i, Y = y0 - (float)i * (.30f + .25f * f);
+            for (int j : (int)(Y - w)..=(int)(Y + w)..1) { int x = (int)X; if (x >= 0 && x < n && j >= 0 && j < n) { float e = fabsf((float)j - Y) / fmaxf(w, 1); px[j * n + x] = Point({sh * (1.05f - .1f * f), sh, sh * .95f}, .8f - .5f * e, 1, 1); } }
+        }
+    }
+    for (int j : (int)(n * .04f)..n..1) for (int i : -2..=2) px[j * n + n / 2 + i] = Point({1.0f, .8f, .8f}, .9f, 1, 1);
+}
+
+[[export]] Tile tile_make(Pattern p, float rough, float metal, float relief, int n = 512) {
+    Tile t = {n, malloc((size_t)n * n * 4), malloc((size_t)n * n * 4), malloc((size_t)n * n * 4)};
+    Point *px = malloc(sizeof(Point) * (size_t)n * n);
+    if (p == LEAVES) draw_leaves(n, px);
+    else if (p == OAK || p == BEECH || p == BIRCHLEAF) draw_own(n, px, p);
+    else if (p == LITTER) { for (int i : 0..n * n) px[i] = Point({0, 0, 0}, .5f, 1, 0); for (int c : 0..4) { float x0 = (float)(c & 1) * n * .5f, y0 = (float)(c >> 1) * n * .5f; for (int j : 0..2) draw_leaf(n, px, x0 + n * .25f, y0 + n * .485f, -PI / 2, n * .46f, (u32)(c * 31 + 7)); } }      // four single leaves
+    else if (p == BLADE) { for (int y : 0..n) for (int x : 0..n) { float u = (float)x / n, s = .86f + .28f * noise(vec3(u * 9, (float)y / n * 1.5f, 3), 5), rib = 1 - smooth(.0f, .08f, fabsf(u - .5f)); px[y * n + x] = Point(vec3(s, s, s) * (1 + .15f * rib), .5f, 1, 1); } }
+    else if (p == SPIKE) {                                                        // a foxglove: a green stalk, bells that hang to both sides, large below, buds at the top
+        for (int i : 0..n * n) px[i] = Point({0, 0, 0}, .5f, 1, 0);
+        for (int y : (int)(n * .02f)..n..1) for (int x : -2..=2) px[y * n + n / 2 + x] = Point({.32f, 1.6f, .25f}, .5f, 1, 1);
+        for (int b : 0..18) { float t = (float)b / 18, y = n * (.05f + .62f * t), s = n * (.026f + .066f * t), side = b & 1 ? 1.f : -1.f, x = n * .5f + side * s * .85f, sh = between((u32)b, 5, .8f, 1.2f);
+            for (int j : (int)(y - s * .5f)..=(int)(y + s * .9f)..1) for (int i : (int)(x - s)..=(int)(x + s)..1) { if (i < 0 || j < 0 || i >= n || j >= n) continue; float dy = ((float)j - y) / s, dx = ((float)i - x) / s, w = .30f + .38f * sat(dy + .3f); if (fabsf(dx) < w && dy < .8f - .3f * dx * dx) px[j * n + i] = Point(t < .15f ? vec3(.7f, 1.3f, .4f) * sh : vec3(1, .9f, 1) * (sh * (.62f + .55f * sat(dy + .4f) - .35f * fabsf(dx) / w + (dy > .58f ? .7f : 0))), .5f, 1, 1); } }
+    }
+    else if (p == TWIGS || p == BLOSSOM) { for (int i : 0..n * n) px[i] = Point({0, 0, 0}, .5f, 1, 0); draw_bare(n, px, n * .5f, n * .99f, -PI / 2, n * .74f, 3, 4343, p == BLOSSOM); }
+    else if (p == FERN) draw_frond(n, px);
+    else if (p == NEEDLES) { for (int i : 0..n * n) px[i] = Point({0, 0, 0}, .5f, 1, 0); draw_needles(n, px, n * .5f, n * .99f, -PI / 2, n * .90f, 2, 777); }
+    else {
+        #pragma omp parallel for                              // (each row is on its own)
+        for (int y : 0..n) for (int x : 0..n) px[y * n + x] = point(p, ((float)x + .5f) / (float)n, ((float)y + .5f) / (float)n);
+    }
+    // the tint's mean becomes 1, so a role's colour is the colour it has on average whatever the pattern
+    vec3 mean = {}; float cover = 0;
+    for (int i : 0..n * n) if (px[i].cover > .5f) { mean = mean + px[i].tint; cover += 1; }
+    mean = mean * (1 / fmaxf(cover, 1));
+    #pragma omp parallel for
+    for (int y : 0..n) for (int x : 0..n) {
+        Point *o = &px[y * n + x]; int i = (y * n + x) * 4;
+        vec3 c = o.cover > .5f ? vec3(o.tint.x / mean.x, o.tint.y / mean.y, o.tint.z / mean.z) : vec3(1, 1, 1);
+        t.rgba[i] = srgb(c.x * .4f); t.rgba[i + 1] = srgb(c.y * .4f); t.rgba[i + 2] = srgb(c.z * .4f); t.rgba[i + 3] = (u8)(o.cover * 255);      // (times 0.4: room above the mean; the factor puts it back)
+        float dx = px[y * n + (x + 1) % n].h - px[y * n + (x + n - 1) % n].h, dy = px[(y + 1) % n * n + x].h - px[(y + n - 1) % n * n + x].h;
+        vec3 nn = vec3(-dx * relief, dy * relief, 1).norm();
+        t.normal[i] = (u8)(nn.x * 127.5f + 128); t.normal[i + 1] = (u8)(nn.y * 127.5f + 128); t.normal[i + 2] = (u8)(nn.z * 127.5f + 127.5f); t.normal[i + 3] = 255;
+        t.mr[i] = 0; t.mr[i + 1] = (u8)(sat(rough * o.rough) * 255); t.mr[i + 2] = (u8)(metal * 255); t.mr[i + 3] = 255;
+    }
+    free(px);
+    return t;
+}

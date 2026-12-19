@@ -1,0 +1,136 @@
+// farm/house: where people live, along x, the front toward +z: a cottage, a chapel, a stone bridge, a well. Walls are half a metre thick, so windows and doors sit deep in them; roofs sag a little.
+// Everything stands on y = 0 and has a foot that reaches into the ground.
+#import "core/kit"
+
+// a hole in a wall: from x0 to x1 along it, from y0 to y1; door: planks instead of panes
+struct Hole { float x0, x1, y0, y1; bool door; };
+void wq(Kit *k, const char *mat, vec3 o, vec3 al, float x0, float x1, float y0, float y1) {      // a piece of the wall's face; the stones run on from piece to piece
+    if (x1 - x0 < .01f || y1 - y0 < .01f) return;
+    vec3 n = al.cross(vec3(0, 1, 0)), p(float x, float y, vec3 o, vec3 al) { return o + al * x + vec3(0, y, 0); }
+    u32 i = k.vtx(mat, Vtx(p(x0, y0, o, al), n, vec2(x0, -y0), 0)); k.vtx(mat, Vtx(p(x1, y0, o, al), n, vec2(x1, -y0), 0)); k.vtx(mat, Vtx(p(x1, y1, o, al), n, vec2(x1, -y1), 0)); k.vtx(mat, Vtx(p(x0, y1, o, al), n, vec2(x0, -y1), 0));
+    k.tri(mat, i, i + 1, i + 2); k.tri(mat, i, i + 2, i + 3);
+}
+// a wall with its holes (in order of x), from o along al (its outside to the right of up x al), L long, H high
+void wall(Kit *k, const char *mat, const char *trim, vec3 o, vec3 al, float L, float H, Hole *h, int n) {
+    float at = 0; vec3 out = al.cross(vec3(0, 1, 0)); bool fine = k.has(.3f);
+    for (int i : 0..n) {
+        Hole *q = &h[i]; wq(k, mat, o, al, at, q.x0, -.8f, H); wq(k, mat, o, al, q.x0, q.x1, -.8f, q.y0); wq(k, mat, o, al, q.x0, q.x1, q.y1, H); at = q.x1;
+        float w = q.x1 - q.x0, g = q.y1 - q.y0, d = fine ? .24f : .06f; vec3 a = o + al * q.x0 + vec3(0, q.y0, 0), b = a + al * w, in = out * -d, u = vec3(0, g, 0);
+        k.quad(mat, a, a + in, a + in + u, a + u); k.quad(mat, b + in, b, b + u, b + in + u); k.quad(mat, a + u, a + in + u, b + in + u, b + u); k.quad(trim, a, b, b + in, a + in);
+        k.quad(q.door ? "wood/door" : "house/glass", a + in, b + in, b + in + u, a + in + u);
+        if (!fine) continue;
+        float yaw = atan2f(-al.z, al.x); void bar(Kit *k, const char *m, vec3 c, float w, float t, float h, float yaw) { k.box(m, c.x, c.z, w, t, h, c.y, yaw); }
+        vec3 mid = a + al * (w / 2) + in, lift = out * .03f;
+        if (q.door) { for (int e : 0..2) bar(k, "wood/dark", mid + lift + vec3(0, .35f + e * (g - .9f), 0), w - .06f, .03f, .10f, yaw); bar(k, "metal/cast_iron", mid + lift * 1.4f + al * (w * .36f) + vec3(0, g * .48f, 0), .05f, .05f, .05f, yaw); }
+        else {
+            for (int e : 0..2) { bar(k, "wood/frame", mid + lift + al * ((e ? .5f : -.5f) * (w - .07f)), .07f, .05f, g, yaw); bar(k, "wood/frame", mid + lift + vec3(0, e * (g - .07f), 0), w, .05f, .07f, yaw); }
+            bar(k, "wood/frame", mid + lift, .045f, .045f, g, yaw); bar(k, "wood/frame", mid + lift + vec3(0, g * .5f, 0), w, .045f, .04f, yaw);
+            bar(k, trim, a + al * (w / 2) + out * .02f + vec3(0, -.09f, 0), w + .22f, .16f, .10f, yaw);      // the sill
+        }
+        bar(k, trim, a + al * (w / 2) + out * .004f + vec3(0, g, 0), w + .36f, .04f, .20f, yaw);            // the lintel
+    }
+    wq(k, mat, o, al, at, L, -.8f, H);
+}
+// a roof over a box L x W, its ridge along x. thick: thatch is a thick soft skin, slate a thin one
+void roof(Kit *k, const char *mat, float L, float W, float eave, float pitch, float over, float thick, float x) {
+    int nx = k.has(.3f) ? 9 : 1; float t = tanf(pitch), X = L / 2 + (thick > .2f ? .28f : .16f), Z = W / 2 + over, top = eave + W / 2 * t; u32 q = k.seed;
+    float sag(float a, float X, u32 q) { return -.11f * (1 - a * a / (X * X)) + .05f * (noise(vec3(a * .6f + 9, 3, 1), q) - .5f); }
+    for (int s : 0..2) for (int i : 0..nx) {
+        float g = s ? 1 : -1, a0 = -X + 2 * X * i / nx, a1 = -X + 2 * X * (i + 1) / nx, r0 = top + sag(a0, X, q), r1 = top + sag(a1, X, q), e0 = eave - over * t + .4f * sag(a0, X, q), e1 = eave - over * t + .4f * sag(a1, X, q);
+        vec3 a = vec3(x + (s ? a0 : a1), s ? e0 : e1, g * Z), b = vec3(x + (s ? a1 : a0), s ? e1 : e0, g * Z), c = vec3(x + (s ? a1 : a0), s ? r1 : r0, 0), d = vec3(x + (s ? a0 : a1), s ? r0 : r1, 0), up = (b - a).cross(d - a).norm() * thick, lift = vec3(0, thick * 1.15f, 0);
+        vec3 A = a + up, B = b + up, C = c + lift, D = d + lift, n = (B - A).cross(D - A).norm(), nr = (n + vec3(0, .6f, 0)).norm(); float H = (D - A).len();
+        u32 v = k.vtx(mat, Vtx(A, n, vec2(a.x * g, H), 0)); k.vtx(mat, Vtx(B, n, vec2(b.x * g, H), 0)); k.vtx(mat, Vtx(C, nr, vec2(b.x * g, 0), 0)); k.vtx(mat, Vtx(D, nr, vec2(a.x * g, 0), 0)); k.tri(mat, v, v + 1, v + 2); k.tri(mat, v, v + 2, v + 3);
+        k.quad(mat, a, b, B, A); k.quad("wood/dark", b, a, d, c);
+        if (i == 0 || i == nx - 1) { bool hi = i == nx - 1; float xe = x + (hi ? X : -X), r = hi ? r1 : r0, e = hi ? e1 : e0; vec3 p = vec3(xe, e, g * Z), u = vec3(xe, r, 0); if (hi == (g > 0)) k.quad(mat, p, u, u + lift, p + up); else k.quad(mat, u, p, p + up, u + lift); }
+    }
+    if (k.has(.3f)) { if (thick > .2f) k.box("hay", x, 0, 2 * X - .1f, .62f, .12f, top + thick * .98f); else k.box("house/step", x, 0, 2 * X, .26f, .11f, top + thick * .8f); }      // the ridge
+}
+void gable(Kit *k, const char *mat, float x, float g, float W, float eave, float pitch) {
+    float t = tanf(pitch); vec3 n = vec3(g, 0, 0); u32 v = k.vtx(mat, Vtx(vec3(x, eave, W / 2), n, vec2(W / 2, -eave), 0)); k.vtx(mat, Vtx(vec3(x, eave, -W / 2), n, vec2(-W / 2, -eave), 0)); k.vtx(mat, Vtx(vec3(x, eave + W / 2 * t, 0), n, vec2(0, -eave - W / 2 * t), 0));
+    if (g > 0) k.tri(mat, v, v + 1, v + 2); else k.tri(mat, v + 1, v, v + 2);
+}
+void chimney(Kit *k, const char *mat, float x, float z, float w, float d, float top) {
+    k.box(mat, x, z, w, d, top + .8f, -.8f); if (!k.has(.3f)) return;
+    k.box("house/step", x, z, w + .14f, d + .14f, .11f, top); for (int e : 0..2) k.box("paint/faded", x, z + (e ? .2f : -.2f), .22f, .22f, .34f, top + .11f); k.box("stone/gap", x, z, w - .2f, d - .2f, .02f, top + .112f);
+}
+
+struct House { float length [[clamp(5, 20)]]; float width [[clamp(4, 9)]]; float eave [[clamp(1.8f, 6)]]; float pitch [[clamp(.3f, 1.3f)]]; string walls; string roof; int windows [[clamp(1, 6)]]; bool shed; int chimneys; };
+House house_def = {9.5f, 5.6f, 2.45f, .86f, "house/stone", "thatch", 2, false, 1};
+const char *role(const char *s) { const char *t[] = {"house/stone", "house/lime", "thatch", "slate", "roof"}; for (int i : 0..countof(t)) if (!strcmp(t[i], s)) return t[i]; return t[0]; }      // (a mesh keeps the name: it has to outlive the settings)
+void build_house(Kit *k, House *b) {
+    float L = b.length, W = b.width, E = b.eave, top = E + W / 2 * tanf(b.pitch); const char *m = role(b.walls), *over = role(b.roof); bool thatch = !strcmp(over, "thatch"); u32 q = key(k.seed, 5);
+    Hole h[8]; int n = b.windows, door = pick(q, 1, 0, n); float step = L / (float)(n + 1);      // the front: a door among the windows
+    for (int i : 0..=n) { float c = step * ((float)i + .5f) + .12f * bell(q, 10 + (u32)i); h[i] = i == door ? Hole(c - .47f, c + .47f, .10f, 2.02f, true) : Hole(c - .42f, c + .42f, .86f, 1.80f, false); }
+    wall(k, m, "house/step", vec3(-L / 2, 0, W / 2), vec3(1, 0, 0), L, E, h, n + 1);
+    k.box("house/step", -L / 2 + step * ((float)door + .5f), W / 2 + .30f, 1.3f, .7f, .5f, -.40f);
+    Hole back[2] = {Hole(L * .25f - .3f, L * .25f + .3f, 1.0f, 1.65f, false), Hole(L * .7f - .3f, L * .7f + .3f, 1.0f, 1.65f, false)};
+    wall(k, m, "house/step", vec3(L / 2, 0, -W / 2), vec3(-1, 0, 0), L, E, back, b.shed ? 0 : 2);
+    Hole side = Hole(W * .5f - .33f, W * .5f + .33f, 1.0f, 1.8f, false);
+    wall(k, m, "house/step", vec3(L / 2, 0, W / 2), vec3(0, 0, -1), W, E, &side, 1); wall(k, m, "house/step", vec3(-L / 2, 0, -W / 2), vec3(0, 0, 1), W, E, &side, 0);
+    gable(k, m, L / 2, 1, W, E, b.pitch); gable(k, m, -L / 2, -1, W, E, b.pitch);
+    roof(k, over, L, W, E, b.pitch, thatch ? .42f : .28f, thatch ? .30f : .09f, 0);
+    for (int i : 0..b.chimneys) { float s = i ? 1 : -1; chimney(k, thatch ? "house/stone" : m, s * (L / 2 - .42f), 0, .62f, .95f, top + 1.05f); }
+    if (b.shed) {                                               // a lean-to at the back, for wood and the goat
+        float l = L * .55f, d = 2.3f, x = -L * .12f, z = -W / 2 - d / 2, hi = E - .25f, lo = E - 1.05f; k.box("wood/weathered", x, z, l, d, lo + .8f, -.8f);
+        vec3 a = vec3(x + l / 2 + .15f, lo + .05f, -W / 2 - d - .25f), c = vec3(x - l / 2 - .15f, lo + .05f, -W / 2 - d - .25f), e = vec3(x - l / 2 - .15f, hi + .1f, -W / 2), f = vec3(x + l / 2 + .15f, hi + .1f, -W / 2); vec3 t = vec3(0, -.08f, 0);
+        k.quad("roof", a, c, e, f); k.quad("wood/dark", c + t, a + t, f + t, e + t); k.quad("wood/weathered", a + t, c + t, c, a);
+        for (int s : 0..2) { float X = x + (s ? 1 : -1) * l / 2; vec3 p = vec3(X, lo, -W / 2 - d), r = vec3(X, lo, -W / 2), u = vec3(X, hi, -W / 2); u32 v = k.vtx("wood/weathered", Vtx(p, vec3(s ? 1 : -1, 0, 0), vec2(0, 0), 0)); k.vtx("wood/weathered", Vtx(r, vec3(s ? 1 : -1, 0, 0), vec2(d, 0), 0)); k.vtx("wood/weathered", Vtx(u, vec3(s ? 1 : -1, 0, 0), vec2(d, hi - lo), 0)); if (s) k.tri("wood/weathered", v, v + 2, v + 1); else k.tri("wood/weathered", v, v + 1, v + 2); }
+        k.box("wood/door", x + l * .2f, -W / 2 - d - .01f, .85f, .06f, 1.25f, .05f);
+    }
+    if (k.has(.3f)) { k.box("wood/pale", -L / 2 + step * ((float)door + .5f) + 1.25f, W / 2 + .28f, 1.1f, .30f, .06f, .40f); for (int e : 0..2) k.box("wood/dark", -L / 2 + step * ((float)door + .5f) + 1.25f + (e ? .42f : -.42f), W / 2 + .28f, .08f, .26f, .6f, -.2f); }      // a bench by the door
+    k.foot = L / 2;
+}
+
+// a small chapel: nave, a square tower at the west end with a pointed slate cap, tall narrow windows
+struct Chapel { float length [[clamp(6, 20)]]; float width [[clamp(4, 9)]]; float tower [[clamp(6, 16)]]; }; Chapel chapel_def = {10, 5.8f, 9.2f};
+void build_chapel(Kit *k, Chapel *c) {
+    float L = c.length, W = c.width, E = 3.7f, p = .98f, T = 3.3f, H = c.tower; const char *m = "house/lime"; Hole h[3]; bool fine = k.has(.3f);
+    for (int s : 0..2) { for (int i : 0..3) { float x = L * ((float)i + .55f) / 3.1f; h[i] = Hole(x - .30f, x + .30f, 1.25f, 2.95f, false); } wall(k, m, "house/step", s ? vec3(L / 2, 0, -W / 2) : vec3(-L / 2, 0, W / 2), vec3(s ? -1 : 1, 0, 0), L, E, h, 3); }
+    Hole e = Hole(W / 2 - .38f, W / 2 + .38f, 1.4f, 3.3f, false); wall(k, m, "house/step", vec3(L / 2, 0, W / 2), vec3(0, 0, -1), W, E, &e, 1); wall(k, m, "house/step", vec3(-L / 2, 0, -W / 2), vec3(0, 0, 1), W, E, &e, 0);
+    gable(k, m, L / 2, 1, W, E, p); gable(k, m, -L / 2, -1, W, E, p); roof(k, "slate", L, W, E, p, .25f, .09f, 0);
+    float x = -L / 2 - T / 2 + .35f; Hole d = Hole(T / 2 - .6f, T / 2 + .6f, .10f, 2.35f, true), b = Hole(T / 2 - .34f, T / 2 + .34f, H - 2.0f, H - .7f, false);
+    vec3 o[4] = {vec3(x - T / 2, 0, T / 2), vec3(x + T / 2, 0, T / 2), vec3(x + T / 2, 0, -T / 2), vec3(x - T / 2, 0, -T / 2)}, a[4] = {vec3(1, 0, 0), vec3(0, 0, -1), vec3(-1, 0, 0), vec3(0, 0, 1)};
+    for (int i : 0..4) { if (i == 3) { wall(k, m, "house/step", o[i], a[i], T, H - 2.8f, &d, 1); Hole u = Hole(b.x0, b.x1, .8f, 2.1f, false); vec3 up = o[i] + vec3(0, H - 2.8f, 0); wq(k, m, up, a[i], 0, u.x0, 0, 2.8f); wq(k, m, up, a[i], u.x1, T, 0, 2.8f); wq(k, m, up, a[i], u.x0, u.x1, 0, u.y0); wq(k, m, up, a[i], u.x0, u.x1, u.y1, 2.8f); k.quad("stone/gap", up + a[i] * u.x0 + vec3(.1f, u.y0, 0), up + a[i] * u.x1 + vec3(.1f, u.y0, 0), up + a[i] * u.x1 + vec3(.1f, u.y1, 0), up + a[i] * u.x0 + vec3(.1f, u.y1, 0)); }
+        else wall(k, m, "house/step", o[i], a[i], T, H, &b, 1); }
+    if (fine) { k.box("house/step", x, 0, T + .22f, T + .22f, .14f, H - 2.75f); k.box("house/step", x, 0, T + .30f, T + .30f, .16f, H); k.box("house/step", x - T / 2 - .35f, 0, .8f, 1.9f, .5f, -.40f); }
+    float R = T / 2 + .22f, y = H + .15f, tip = y + 4.0f; vec3 c4[4] = {vec3(x - R, y, R), vec3(x + R, y, R), vec3(x + R, y, -R), vec3(x - R, y, -R)};
+    for (int i : 0..4) { vec3 u = c4[i], v = c4[(i + 1) % 4], t = vec3(x, tip, 0), n = (v - u).cross(t - u).norm(); u32 j = k.vtx("slate", Vtx(u, n, vec2(0, 4.2f), 0)); k.vtx("slate", Vtx(v, n, vec2(2 * R, 4.2f), 0)); k.vtx("slate", Vtx(t, n, vec2(R, 0), 0)); k.tri("slate", j, j + 1, j + 2); }
+    k.box("metal/cast_iron", x, 0, .06f, .06f, 1.1f, tip - .1f); k.box("metal/cast_iron", x, 0, .06f, .5f, .06f, tip + .62f); k.foot = L / 2 + T;
+}
+
+// a hump of stone over a stream: the road's level is y = 0 at both ends
+struct Bridge { float length [[clamp(8, 40)]]; float span [[clamp(3, 20)]]; float width [[clamp(2, 8)]]; float rise [[clamp(0, 4)]]; float deep [[clamp(.5f, 5)]]; }; Bridge bridge_def = {17, 7.4f, 3.7f, 1.35f, 1.5f};
+float deck(Bridge *b, float x) { float u = 2 * x / b.length; return b.rise * (1 - u * u) * (1 - u * u); }
+float vault(Bridge *b, float x) { float u = 2 * x / b.span; return u * u >= 1 ? -b.deep - 4.f : -b.deep + (b.deep + b.rise - .50f) * sqrtf(1 - u * u); }
+void build_bridge(Kit *k, Bridge *b) {
+    bool fine = k.has(.3f); int n = fine ? 34 : 12; float L = b.length, W = b.width / 2, P = .72f, T = .34f;
+    for (int i : 0..n) {
+        float x0 = -L / 2 + L * i / n, x1 = -L / 2 + L * (i + 1) / n, d0 = deck(b, x0), d1 = deck(b, x1), v0 = vault(b, x0), v1 = vault(b, x1);
+        for (int s : 0..2) {
+            float z = (s ? 1 : -1) * (W + T), y = (s ? 1 : -1) * W; vec3 a = vec3(x0, v0, z), c = vec3(x1, v1, z), e = vec3(x1, d1 + P, z), f = vec3(x0, d0 + P, z), nz = vec3(0, 0, s ? 1 : -1);
+            u32 v = k.vtx("house/stone", Vtx(a, nz, vec2(x0, -v0), 0)); k.vtx("house/stone", Vtx(c, nz, vec2(x1, -v1), 0)); k.vtx("house/stone", Vtx(e, nz, vec2(x1, -d1 - P), 0)); k.vtx("house/stone", Vtx(f, nz, vec2(x0, -d0 - P), 0));
+            if (s) { k.tri("house/stone", v, v + 1, v + 2); k.tri("house/stone", v, v + 2, v + 3); } else { k.tri("house/stone", v + 1, v, v + 3); k.tri("house/stone", v + 1, v + 3, v + 2); }
+            vec3 ia = vec3(x0, d0, y), ic = vec3(x1, d1, y), up = vec3(0, P, 0); if (s) k.quad("house/stone", ic, ia, ia + up, ic + up); else k.quad("house/stone", ia, ic, ic + up, ia + up);
+            if (s) k.quad("house/step", vec3(x0, d0 + P, y), vec3(x0, d0 + P, z), vec3(x1, d1 + P, z), vec3(x1, d1 + P, y)); else k.quad("house/step", vec3(x1, d1 + P, y), vec3(x1, d1 + P, z), vec3(x0, d0 + P, z), vec3(x0, d0 + P, y));
+        }
+        k.quad("stone/far", vec3(x0, d0, W), vec3(x1, d1, W), vec3(x1, d1, -W), vec3(x0, d0, -W)); 
+        if (fabsf(x0 + x1) < b.span) k.quad("house/stone", vec3(x0, v0, -W - T), vec3(x1, v1, -W - T), vec3(x1, v1, W + T), vec3(x0, v0, W + T));
+    }
+    if (fine) { int m = 23; for (int s : 0..2) for (int i : 0..m) { float a = PI * ((float)i + .5f) / m, R = b.span / 2, h = b.deep + b.rise - .50f, x = -R * cosf(a), y = -b.deep + h * sinf(a); vec3 o = vec3(-cosf(a) * h, sinf(a) * R, 0).norm(), t = vec3(o.y, -o.x, 0), p = vec3(x, y, (s ? 1 : -1) * (W + T)), u = t * (PI * (R + h) / 2 / m * .47f), w = o * (.36f + .06f * bell(k.seed, (u32)(s * 40 + i))), z = vec3(0, 0, s ? .05f : -.05f);
+            if (s) k.quad("house/step", p - u + z, p - u + w + z, p + u + w + z, p + u + z); else k.quad("house/step", p + u + z, p + u + w + z, p - u + w + z, p - u + z); } }      // the ring of cut stones
+    for (int e : 0..2) for (int s : 0..2) k.box("house/step", (e ? 1 : -1) * (L / 2 - .2f), (s ? 1 : -1) * (W + T / 2), .55f, .55f, P + 1.2f, -.95f);
+    k.foot = L / 2;
+}
+
+struct Well { float r [[clamp(.4f, 2)]]; }; Well well_def = {.72f};
+void build_well(Kit *k, Well *w) {
+    float r = w.r; int s = k.seg(22, 8); vec2 p[5] = {vec2(r, -.5f), vec2(r, .78f), vec2(r, .78f), vec2(r - .22f, .78f), vec2(r - .22f, .1f)}; k.lathe("house/stone", p, 5, 0, 0, 0, s); vec2 d[2] = {vec2(r - .2f, .12f), vec2(0, .12f)}; k.lathe("stone/gap", d, 2, 0, 0, 0, s);
+    for (int e : 0..2) k.box("wood/dark", (e ? 1 : -1) * (r - .08f), 0, .12f, .12f, 2.1f, 0);
+    k.box("wood/dark", 0, 0, 2 * r, .10f, .10f, 1.75f); if (k.has(.3f)) { Ring q[2] = {Ring(vec3(-.35f, 1.62f, 0), .10f, 0), Ring(vec3(.35f, 1.62f, 0), .10f, 0)}; k.tube("wood/pale", q, 2, 9, true); k.box("wood/pale", .02f, 0, .26f, .26f, .28f, .80f); k.box("wood/pale", 0, 0, .02f, .02f, .60f, 1.06f); }
+    float X = r + .28f, Z = .75f, lo = 1.95f, hi = 2.5f; for (int e : 0..2) { float g = e ? 1 : -1; vec3 a = vec3(-X * g, lo, Z * g), b = vec3(X * g, lo, Z * g), c = vec3(X * g, hi, 0), f = vec3(-X * g, hi, 0), t = vec3(0, -.05f, 0); k.quad("roof", a, b, c, f); k.quad("wood/dark", b + t, a + t, f + t, c + t); }
+    k.foot = r;
+}
+int main() {
+    recipe("farm/house", "a cottage, its ridge along x, its front toward +z", house_def, build_house); preset("white", "{walls: 'house/lime', roof: 'slate', length: 11, eave: 2.6, windows: 3, chimneys: 2}"); preset("small", "{length: 7.2, width: 5, windows: 1, shed: true}");
+    recipe("farm/chapel", "a small chapel, its tower toward -x", chapel_def, build_chapel); recipe("farm/bridge", "a humped stone bridge, along x", bridge_def, build_bridge); recipe("farm/well", "a well with a little roof", well_def, build_well);
+}

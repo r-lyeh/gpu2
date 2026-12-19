@@ -1,0 +1,33 @@
+// street/hydrant: a fire hydrant (US dry barrel), about 75 cm, at the kerb side of the furniture strip. Faces +x, the pumper nozzle. From \prj\game's street/hydrant, with its parts turned
+// from profiles: flanges, bolts, domed bonnet, nozzle caps with their nuts.
+#import "core/kit"
+struct Hydrant { char body[32]; char cap[32]; };
+Hydrant def = {"paint/red", "paint/white"};
+
+void nozzle(Kit *k, const char *mat, vec3 from, vec3 dir, float r, float len) {
+    Ring p[2] = {{from, r * .82f}, {from + dir * len, r * .82f}};
+    k.tube(mat, p, 2, k.seg(12, 6));
+    Ring c[4] = {{from + dir * (len * .55f), r}, {from + dir * len, r}, {from + dir * (len + .012f), r * .8f}, {from + dir * (len + .014f), r * .3f}};
+    k.tube(mat, c, 4, k.seg(12, 6), cap: true);
+    if (k.has(.75f)) { Ring n[2] = {{from + dir * (len + .012f), .014f}, {from + dir * (len + .04f), .014f}}; k.tube(mat, n, 2, 5, cap: true); }      // (pentagon nut: an ordinary spanner does not open it)
+}
+void build(Kit *k, Hydrant *h) {
+    const char *body = k.condition > .5f && !strcmp(h.body, "paint/red") ? "paint/faded" : h.body;
+    int s = k.seg(18, 8);
+    vec2 low[] = {{.155, 0}, {.155, .03}, {.155, .03}, {.105, .034}, {.098, .06}, {.098, .30}, {.098, .30}, {.135, .30}, {.135, .30}, {.135, .335}, {.135, .335}, {.098, .335}, {.098, .335}, {.095, .56}, {.095, .56}, {.13, .56}, {.13, .56}, {.13, .59}};
+    k.lathe(body, low, countof(low), 0, 0, 0, s);
+    vec2 top[] = {{.13, .59}, {.118, .595}, {.112, .63}, {.092, .675}, {.055, .705}, {.026, .715}, {.026, .715}, {.026, .75}, {.026, .75}, {0, .75}};
+    k.lathe(h.cap, top, countof(top), 0, 0, 0, s);
+    nozzle(k, h.cap, vec3(.05, .45, 0), vec3(1, 0, 0), .062f, .11f);
+    nozzle(k, h.cap, vec3(0, .45, .05), vec3(0, 0, 1), .042f, .10f);
+    nozzle(k, h.cap, vec3(0, .45, -.05), vec3(0, 0, -1), .042f, .10f);
+    if (k.has(1)) for (int i : 0..8) {                          // the flange's bolts
+        float a = 2 * PI * (i + .5f) / 8;
+        for (int j : 0..2) { float y = j ? .59f : .335f; Ring b[2] = {{vec3(cosf(a) * .118f, y - .002f, sinf(a) * .118f), .010f}, {vec3(cosf(a) * .118f, y + .014f, sinf(a) * .118f), .010f}}; k.tube(body, b, 2, 6, cap: true); }
+    }
+    k.foot = .16f;
+}
+int main() {
+    recipe("street/hydrant", "fire hydrant", def, build);
+    preset("yellow", "{body: 'paint/yellow', cap: 'paint/yellow'}"); preset("faded", "{body: 'paint/faded'}"); preset("silver", "{body: 'metal/steel', cap: 'paint/red'}");
+}

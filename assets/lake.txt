@@ -1,0 +1,36 @@
+# made by library/world/lake.c2
+
+# ---- rock: another part of the noise, less than half as high
+land 1500 900
+relief 0.42
+box 250 -90
+plain 48 -196 118 92 20 4.6 2.4
+plain -404 -200 52 40 15 4.4 2.0
+
+# ---- water: small ones, each at its own height
+pond 320 -420 300 16 cyan
+pond 110 -176 120 9 mud
+pond 4 -496 100 12 green
+
+# ---- plants: a wood that nobody has ever cut
+oldwood -60 -480 330 85
+
+# ---- people: they come last, and change what they find
+farm 110 -176 70
+hamlet 48 -196 8
+road farm far
+road farm hamlet  -30 -212
+fields 68 -196 170 8
+jetty -30 -235 90 5
+
+# ---- time: what the first people left, and nobody has cleared since
+fort 420 60 420
+tower 260 -640 200
+tower -300 300 260
+light -1200 -900 900
+abbey 200 200 400
+hall 0 0 1600
+ruins 0 0 900 14
+castle -404 -200 26
+croft 60 -60 130
+stones 170 -330 170 13

@@ -1,0 +1,41 @@
+// core/dsp: what every sound is made with: a clip of samples, notes that glide, noise through filters, small things that ring, and a register of sounds.
+//   int main() { sound("water/brook", "a small stream over stones", build, 10, true); }      // its name, what it is, the function that fills the clip, seconds, whether it goes round without a seam
+// As with the recipes, every random number comes from a key: the same name and seed always give the same sound.
+#import "core/kit"
+[[export]] enum { RATE = 24000 };
+[[export]] struct Clip { float *s; int n; u32 seed; bool loop; };
+[[export]] typedef void (*SoundFn)(Clip *c);
+[[export]] struct Sound { const char *name, *desc; SoundFn build; float seconds; bool loop; int takes; };
+[[export]] array(Sound) sounds;
+[[export]] void sound(const char *name, const char *desc, void *build, float seconds, bool loop = false, int takes = 1) { Sound s = {name, desc, (SoundFn)build, seconds, loop, takes}; sounds.push(s); }
+
+// a filter of two poles (the cookbook's): k 0 low, 1 high, 2 band
+[[export]] struct Filter { float a1, a2, b0, b1, b2, x1, x2, y1, y2; };
+[[export]] Filter filter(int k, float f, float q) {
+    float w = 2 * PI * f / RATE, s = sinf(w) / (2 * q), c = cosf(w), a0 = 1 + s; Filter r = {}; r.a1 = -2 * c / a0; r.a2 = (1 - s) / a0;
+    if (k == 0) { r.b1 = (1 - c) / a0; r.b0 = r.b2 = r.b1 * .5f; } else if (k == 1) { r.b1 = -(1 + c) / a0; r.b0 = r.b2 = -r.b1 * .5f; } else { r.b0 = s / a0; r.b2 = -r.b0; }
+    return r;
+}
+[[export]] float Filter_run(Filter *f, float x) { float y = f.b0 * x + f.b1 * f.x1 + f.b2 * f.x2 - f.a1 * f.y1 - f.a2 * f.y2; f.x2 = f.x1; f.x1 = x; f.y2 = f.y1; f.y1 = y; return y; }
+[[export]] float hiss(u32 *s) { *s = *s * 1664525u + 1013904223u; return (float)(int)*s / 2147483648.f; }      // white noise, -1..1
+[[export]] float slow(u32 k, float t) { int i = (int)floorf(t); float f = t - i; f = f * f * (3 - 2 * f); return mixf(rnd(k, (u32)i), rnd(k, (u32)i + 1), f); }      // a value that wanders, 0..1, about one turn a unit
+
+[[export]] void Clip_add(Clip *c, int i, float x) { if (c.loop) { i %= c.n; if (i < 0) i += c.n; } if (i >= 0 && i < c.n) c.s[i] += x; }
+// a whistled note: from fa over fb to fc (Hz), its attack and fall in shares of its length; trill: Hz and how far (a share of the pitch); over: how loud the octave is
+[[export]] void Clip_note(Clip *c, float t, float len, float fa, float fb, float fc, float amp, float trill = 0, float depth = 0, float over = .10f, float in = .12f, float out = .35f) {
+    int n = (int)(len * RATE), at = (int)(t * RATE); float ph = 0;
+    for (int i : 0..n) {
+        float u = (float)i / n, f = u < .5f ? fa * powf(fb / fa, u * 2) : fb * powf(fc / fb, u * 2 - 1); f *= 1 + depth * sinf(2 * PI * trill * i / RATE);
+        ph += 2 * PI * f / RATE; float e = smooth(0, in, u) * (1 - smooth(1 - out, 1, u)); c.add(at + i, amp * e * (sinf(ph) + (f < 5200 ? over * sinf(2 * ph) : 0) + (f < 3500 ? over * .4f * sinf(3 * ph) : 0)));
+    }
+}
+// something small that is struck: it rings and dies away. up: how much its pitch rises meanwhile (a bubble's does)
+[[export]] void Clip_ring(Clip *c, float t, float f, float die, float amp, float up = 0) { int n = (int)(die * 6 * RATE), at = (int)(t * RATE); float ph = 0; if (n > RATE) n = RATE; for (int i : 0..n) { float u = (float)i / RATE; ph += 2 * PI * f * (1 + up * u / die) / RATE; c.add(at + i, amp * sinf(ph) * expf(-u / die) * fminf(1, i / 12.f)); } }
+[[export]] void Clip_puff(Clip *c, float t, float len, float f, float q, float amp, u32 s, float in = .15f) { int n = (int)(len * RATE), at = (int)(t * RATE); Filter b = filter(2, f, q); for (int i : 0..n) { float u = (float)i / n; c.add(at + i, amp * b.run(hiss(&s)) * smooth(0, in, u) * (1 - u) * (1 - u)); } }      // a breath of noise around a pitch
+// noise that goes on: run through a low and a high end; its loudness is up to f(t)
+[[export]] void Clip_bed(Clip *c, float low, float high, float amp, u32 s, float sway = 0, float every = 1) {      // the noise goes round: its last half second runs into its first
+    int over = c.loop ? RATE / 2 : 0; Filter a = filter(1, low, .7f), b = filter(0, high, .7f), d = filter(0, high, .7f); u32 r = s; for (int i : 0..4000) d.run(b.run(a.run(hiss(&r))));
+    float T = (float)c.n / RATE, turns = floorf(T / every + .5f); if (turns < 1) turns = 1;
+    for (int i : 0..c.n + over) { float x = d.run(b.run(a.run(hiss(&r)))), w = 1; if (over && i < over) w = sinf(.5f * PI * i / over); if (over && i >= c.n) w = cosf(.5f * PI * (i - c.n) / over);
+        float u = (float)(i % c.n) / c.n * turns; int k = (int)u; float f = u - k; f = f * f * (3 - 2 * f); float g = mixf(rnd(s, 40 + (u32)k), rnd(s, 40 + (u32)((k + 1) % (int)turns)), f); c.add(i % c.n, amp * w * x * (1 - sway + 2 * sway * g)); }
+}

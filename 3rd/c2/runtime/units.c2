@@ -1,0 +1,126 @@
+// runtime/units.c2: units of measure.  A module, not part of #import "runtime" (its names, m, s, g, min,
+// would be every program's): #import "runtime/units".
+//
+// A number followed by a unit is a value of that unit's quantity: 3km and 250m are meters, 2h is
+// seconds.  Each quantity is a struct of its own, with only the operators that make sense, so mixing
+// them is a compile error: 3km + 2h has no [[operator+]].
+//
+//   meters    mm cm m km in ft yd mi nmi       meters2    mm2 cm2 m2 km2 ha acre
+//   kilograms mg g kg t oz lb                  seconds    ns us ms s min h d (or day)
+//   mps       kmh mph kn (a speed)             kelvin     K degC degF (a temperature)
+//   double    deg rad (an angle, in radians: sin(90deg)), pct (50pct is 0.5)
+//   size_t    KB MB GB TB PB (1000s), KiB MiB GiB TiB PiB (1024s): char buf[4KiB], 1.5GiB (constants)
+//
+// Within a quantity: + and -, * and / by a number, a / b of two (a number: d / 1km is d in km),
+// == < <= > >= and unary -.  Across them: meters * meters is meters2, meters / seconds is mps,
+// mps * seconds is meters.  Temperatures compare, and a - b is their difference in kelvin; celsius(t)
+// and fahrenheit(t) read one.  x.print() (and the REPL) shows a value in its SI unit: 3253.05 m.
+//
+// The units whose body is `return`s of arithmetic, under ifs too (the angles, pct, the sizes), are constants:
+// 4KiB is 4096 at compile time, in an array's size, a case label, an enum.
+
+[[export]] struct meters    { double m; };
+[[export]] struct meters2   { double m2; };
+[[export]] struct kilograms { double kg; };
+[[export]] struct seconds   { double s; };
+[[export]] struct mps       { double mps; };
+[[export]] struct kelvin    { double K; };
+
+// a quantity's arithmetic: + - (and unary -), * and / by a number, a / b, comparisons, print
+#define UNITS_QUANTITY(T, F, SYM) \
+    [[export, pure, operator+]] T T##_add(T a, T b) { return T(a.F + b.F); } \
+    [[export, pure, operator-]] T T##_sub(T a, T b) { return T(a.F - b.F); } \
+    [[export, pure, operator-]] T T##_neg(T a) { return T(-a.F); } \
+    [[export, pure, operator*]] T T##_scale(T a, double k) { return T(a.F * k); } \
+    [[export, pure, operator/]] T T##_div(T a, double k) { return T(a.F / k); } \
+    [[export, pure, operator/]] double T##_ratio(T a, T b) { return a.F / b.F; } \
+    [[export, pure, operator==]] int T##_eq(T a, T b) { return a.F == b.F; } \
+    [[export, pure, operator<]] int T##_lt(T a, T b) { return a.F < b.F; } \
+    [[export, pure, operator<=]] int T##_le(T a, T b) { return a.F <= b.F; } \
+    [[export, pure, operator>]] int T##_gt(T a, T b) { return a.F > b.F; } \
+    [[export, pure, operator>=]] int T##_ge(T a, T b) { return a.F >= b.F; } \
+    [[export]] void T##_print(T a) { printf("%g " SYM, a.F); }
+
+UNITS_QUANTITY(meters, m, "m")
+UNITS_QUANTITY(meters2, m2, "m2")
+UNITS_QUANTITY(kilograms, kg, "kg")
+UNITS_QUANTITY(seconds, s, "s")
+UNITS_QUANTITY(mps, mps, "m/s")
+
+// across quantities
+[[export, pure, operator*]] meters2 meters_area(meters a, meters b) { return meters2(a.m * b.m); }
+[[export, pure, operator/]] meters meters2_side(meters2 a, meters b) { return meters(a.m2 / b.m); }
+[[export, pure, operator/]] mps meters_per(meters d, seconds t) { return mps(d.m / t.s); }
+[[export, pure, operator*]] meters mps_for(mps v, seconds t) { return meters(v.mps * t.s); }
+[[export, pure, operator/]] seconds meters_at(meters d, mps v) { return seconds(d.m / v.mps); }
+
+// length
+[[export, suffix]] meters mm(double v)  { return meters(v / 1000); }
+[[export, suffix]] meters cm(double v)  { return meters(v / 100); }
+[[export, suffix]] meters m(double v)   { return meters(v); }
+[[export, suffix]] meters km(double v)  { return meters(v * 1000); }
+[[export, suffix]] meters in(double v)  { return meters(v * 0.0254); }
+[[export, suffix]] meters ft(double v)  { return meters(v * 0.3048); }
+[[export, suffix]] meters yd(double v)  { return meters(v * 0.9144); }
+[[export, suffix]] meters mi(double v)  { return meters(v * 1609.344); }
+[[export, suffix]] meters nmi(double v) { return meters(v * 1852); }
+
+// area
+[[export, suffix]] meters2 mm2(double v)  { return meters2(v / 1e6); }
+[[export, suffix]] meters2 cm2(double v)  { return meters2(v / 1e4); }
+[[export, suffix]] meters2 m2(double v)   { return meters2(v); }
+[[export, suffix]] meters2 km2(double v)  { return meters2(v * 1e6); }
+[[export, suffix]] meters2 ha(double v)   { return meters2(v * 1e4); }
+[[export, suffix]] meters2 acre(double v) { return meters2(v * 4046.8564224); }
+
+// mass
+[[export, suffix]] kilograms mg(double v) { return kilograms(v / 1e6); }
+[[export, suffix]] kilograms g(double v)  { return kilograms(v / 1000); }
+[[export, suffix]] kilograms kg(double v) { return kilograms(v); }
+[[export, suffix]] kilograms t(double v)  { return kilograms(v * 1000); }
+[[export, suffix]] kilograms oz(double v) { return kilograms(v * 0.028349523125); }
+[[export, suffix]] kilograms lb(double v) { return kilograms(v * 0.45359237); }
+
+// time
+[[export, suffix]] seconds ns(double v)  { return seconds(v / 1e9); }
+[[export, suffix]] seconds us(double v)  { return seconds(v / 1e6); }
+[[export, suffix]] seconds ms(double v)  { return seconds(v / 1000); }
+[[export, suffix]] seconds s(double v)   { return seconds(v); }
+[[export, suffix]] seconds min(double v) { return seconds(v * 60); }
+[[export, suffix]] seconds h(double v)   { return seconds(v * 3600); }
+[[export, suffix]] seconds d(double v)   { return seconds(v * 86400); }   // (SI's symbol for a day)
+[[export, suffix]] seconds day(double v) { return seconds(v * 86400); }
+
+// speed
+[[export, suffix]] mps kmh(double v) { return mps(v / 3.6); }
+[[export, suffix]] mps mph(double v) { return mps(v * 0.44704); }
+[[export, suffix]] mps kn(double v)  { return mps(v * 1852.0 / 3600); }
+
+// temperature: compared, subtracted (a difference, in kelvin), read in celsius or fahrenheit
+[[export, suffix]] kelvin K(double v)    { return kelvin(v); }
+[[export, suffix]] kelvin degC(double v) { return kelvin(v + 273.15); }
+[[export, suffix]] kelvin degF(double v) { return kelvin((v + 459.67) * 5 / 9); }
+[[export, pure]] double celsius(kelvin t)    { return t.K - 273.15; }
+[[export, pure]] double fahrenheit(kelvin t) { return t.K * 9 / 5 - 459.67; }
+[[export, pure, operator-]] double kelvin_diff(kelvin a, kelvin b) { return a.K - b.K; }
+[[export, pure, operator==]] int kelvin_eq(kelvin a, kelvin b) { return a.K == b.K; }
+[[export, pure, operator<]] int kelvin_lt(kelvin a, kelvin b) { return a.K < b.K; }
+[[export, pure, operator<=]] int kelvin_le(kelvin a, kelvin b) { return a.K <= b.K; }
+[[export, pure, operator>]] int kelvin_gt(kelvin a, kelvin b) { return a.K > b.K; }
+[[export, pure, operator>=]] int kelvin_ge(kelvin a, kelvin b) { return a.K >= b.K; }
+[[export]] void kelvin_print(kelvin a) { printf("%g K", a.K); }
+
+// plain numbers, and constants: angles in radians, a percentage, sizes in bytes
+[[export, suffix]] double deg(double v) { return v * 3.14159265358979323846 / 180; }
+[[export, suffix]] double rad(double v) { return v; }
+[[export, suffix]] double pct(double v) { return v / 100; }
+[[export, suffix]] size_t KB(double n)  { return (size_t)(n * 1e3); }
+[[export, suffix]] size_t MB(double n)  { return (size_t)(n * 1e6); }
+[[export, suffix]] size_t GB(double n)  { return (size_t)(n * 1e9); }
+[[export, suffix]] size_t TB(double n)  { return (size_t)(n * 1e12); }
+[[export, suffix]] size_t PB(double n)  { return (size_t)(n * 1e15); }
+[[export, suffix]] size_t KiB(double n) { return (size_t)(n * 1024); }
+[[export, suffix]] size_t MiB(double n) { return (size_t)(n * 1048576); }
+[[export, suffix]] size_t GiB(double n) { return (size_t)(n * 1073741824); }
+[[export, suffix]] size_t TiB(double n) { return (size_t)(n * 1099511627776); }
+[[export, suffix]] size_t PiB(double n) { return (size_t)(n * 1125899906842624); }

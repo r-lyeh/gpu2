@@ -1,0 +1,32 @@
+// world/lake: another land than the valley: low hills, large woods, a long lake with an island. It uses the same words, only `land` and `relief` are new: which part of the endless noise, and how high its hills are.
+//   c2 -Ilibrary library/world/lake.c2 assets/lake.txt        # then:  gpu2 --world assets/lake.txt
+#import "runtime"
+
+FILE *out;
+void age(const char *name) { fprintf(out, "\n# ---- %s\n", name); }
+
+int main(int argc, char **argv) {
+    out = fopen(argc > 1 ? argv[1] : "assets/lake.txt", "wb"); if (!out) return 1;
+    fprintf(out, "# made by library/world/lake.c2\n");
+    float hx = 48, hz = -196;                                   // the hamlet, at the eastern end of the long lake
+    float ix = -404, iz = -200;                                 // the island
+
+    age("rock: another part of the noise, less than half as high");
+    fprintf(out, "land 1500 900\nrelief 0.42\n");
+    fprintf(out, "box 250 -90\n");
+    fprintf(out, "plain %g %g 118 92 20 4.6 2.4\n", hx, hz);
+    fprintf(out, "plain %g %g 52 40 15 4.4 2.0\n", ix, iz);
+
+    age("water: small ones, each at its own height");
+    fprintf(out, "pond 320 -420 300 16 cyan\npond 110 -176 120 9 mud\npond 4 -496 100 12 green\n");
+
+    age("plants: a wood that nobody has ever cut");
+    fprintf(out, "oldwood -60 -480 330 85\n");
+
+    age("people: they come last, and change what they find");
+    fprintf(out, "farm %g %g 70\nhamlet %g %g 8\nroad farm far\nroad farm hamlet  -30 -212\nfields %g %g 170 8\njetty -30 -235 90 5\n", hx + 62, hz + 20, hx, hz, hx + 20, hz);
+
+    age("time: what the first people left, and nobody has cleared since");
+    fprintf(out, "fort 420 60 420\ntower 260 -640 200\ntower -300 300 260\nlight -1200 -900 900\nabbey 200 200 400\nhall 0 0 1600\nruins 0 0 900 14\ncastle %g %g 26\ncroft 60 -60 130\nstones 170 -330 170 13\n", ix, iz);
+    fclose(out); return 0;
+}

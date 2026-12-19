@@ -1,0 +1,33 @@
+// world/valley: the world that gpu2 starts with, told in the order in which it came about. It only says what and where; src/world.c and src/ways.c find out how, on the ground as it is.
+//   c2 -Ilibrary library/world/valley.c2 assets/world.txt        # then start gpu2 again; the ticket `map NAME` draws it from above
+// Metres, x to the east, z to the south, 0 0 in the middle of a land of 4 x 4 km. The box stands at -140 -60. Every line of the file can be changed by hand as well: src/world.c lists them all.
+#import "runtime"
+
+FILE *out;
+void age(const char *name) { fprintf(out, "\n# ---- %s\n", name); }
+
+int main(int argc, char **argv) {
+    out = fopen(argc > 1 ? argv[1] : "assets/world.txt", "wb"); if (!out) return 1;
+    fprintf(out, "# made by library/world/valley.c2\n");
+    float vx = 300, vz = -395;                                  // the middle of the valley, between two lakes
+
+    age("rock: the noise of terrain.c. What the valleys were filled with later:");
+    fprintf(out, "plain %g %g 128 235 0 6.8 2.6 -0.020 0.002\n", vx, vz);
+
+    age("water: a highland worn down by rain, and the stream that comes from it");
+    fprintf(out, "rain %g %g 190 90 1\n", -45.f, -420.f);
+    float river[][2] = {{104, -478}, {126, -484}, {150, -492}, {176, -497}, {202, -496}, {230, -492}, {256, -491}, {284, -486}, {314, -475}, {342, -463}, {368, -453}, {396, -446}};      // (from the foot of the highland, not from a hollow: it runs level with the meadows)
+    fprintf(out, "river 1.5 2.3"); for (int i : 0..countof(river)) fprintf(out, "  %g %g", river[i][0], river[i][1]); fprintf(out, "\n");
+
+    fprintf(out, "pond 60 -620 260 17 cyan\npond 215 -165 90 10 mud\npond 634 -622 90 12 green\npond -190 440 160 14 green\n");      // (small ones, each at its own height)
+
+    age("plants: a wood that nobody has ever cut");
+    fprintf(out, "oldwood 330 -430 420\n");
+
+    age("people: they come last, and change what they find");
+    fprintf(out, "farm 316 -235 80\nhamlet %g %g 9\nroad farm far\nroad farm hamlet  205 -690\nfields %g %g 215 13\njetty 440 -400 110 3\n", vx - 22, vz - 38, vx, vz + 10);
+
+    age("time: what the first people left, and nobody has cleared since");
+    fprintf(out, "fort 520 -160 330\nfort -430 1450 120\nfort 60 800 110\ntower -60 -330 160\ncave -40 -60 330\ntower 640 -420 160\ntower -300 -500 260\nstacks -16 -1640 260 9\nlight 0 -1600 500\nabbey 90 -230 260\nhall 0 0 1400\nruins 200 -300 850 14\ncastle 330 -640 130\ncroft 170 -300 120\nstones 430 -300 160 11\n");
+    fclose(out); return 0;
+}

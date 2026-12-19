@@ -1,0 +1,20 @@
+// street/bollard: a row of posts that stop cars and let people through, along z. From \prj\game's street/bollard.
+#import "core/kit"
+enum Kind { steel, concrete, sphere };
+struct Bollard { Kind kind; int n [[clamp(1, 20)]]; char paint[32]; float gap [[clamp(.9, 2), comment("clear gap 1.2-1.5 m: wider than a wheelchair, narrower than a car")]]; };
+Bollard def = {steel, 3, "paint/black", 1.4};
+void build(Kit *k, Bollard *b) {
+    float h = between(k.seed, 1, .90f, 1.0f), r = between(k.seed, 2, .055f, .075f);
+    for (int i : 0..b.n) {
+        float z = (i - (b.n - 1) / 2.f) * b.gap + .02f * bell(key(k.seed, (u32)i), 5);
+        if (rnd(key(k.seed, (u32)i), 9) < k.damage * .6f) continue;                 // one that a car took away
+        if (b.kind == steel) {
+            vec2 p[] = {{r + .03f, 0}, {r + .03f, .02}, {r + .03f, .02}, {r + .004f, .035}, {r, .05}, {r, h - .20f}, {r, h - .20f}, {r + .006f, h - .195f}, {r + .006f, h - .185f}, {r, h - .18f}, {r, h - .02f}, {r * .8f, h}, {r * .4f, h + .014f}, {0, h + .018f}};
+            k.lathe(b.paint, p, countof(p), 0, z, 0, k.seg(16, 6));
+            vec2 band[] = {{r + .002f, h - .16f}, {r + .002f, h - .09f}}; k.lathe("paint/white", band, 2, 0, z, 0, k.seg(16, 6));
+        } else if (b.kind == concrete) { vec2 p[] = {{.17, 0}, {.155, .7}, {.13, .74}, {.13, .74}, {0, .75}}; k.lathe("concrete", p, countof(p), 0, z, 0, k.seg(18, 8)); }
+        else { vec2 p[14]; for (int j : 0..14) { float a = mixf(.55f, PI, j / 13.f); p[j] = vec2(.36f * sinf(a), .31f - .36f * cosf(a)); } k.lathe("concrete", p, 14, 0, z, 0, k.seg(20, 8)); }
+    }
+    k.foot = (b.n - 1) / 2.f * b.gap + .3f;
+}
+int main() { recipe("street/bollard", "a row of bollards", def, build); preset("yellow", "{paint: 'paint/yellow'}"); preset("concrete", "{kind: 'concrete'}"); preset("sphere", "{kind: 'sphere', gap: 1.6}"); }

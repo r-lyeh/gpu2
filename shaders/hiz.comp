@@ -1,0 +1,20 @@
+#version 450
+// hiz.comp: one level of the depth pyramid for the props' occlusion culling (src/gpu.c r__gc_hiz). Each texel keeps the farthest depth (0 near .. 1 far) of the
+// 2 x 2 texels under it; a level is ceil(half) of the one below, so its texel x covers the source's 2x and 2x + 1 (the last one of an odd row only 2x).
+//@msl 0 0 0 0 0
+//@msl 1 0 0 1 0
+//@msl 2 0 0 0 0
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D s_src;                  // the depth target, or the level below
+layout(set = 1, binding = 0, r32f) uniform writeonly image2D o_dst;
+layout(set = 2, binding = 0) uniform P { ivec4 sz; } p;                // xy: the source's size, zw: this level's
+void main() {
+    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+    if (q.x >= p.sz.z || q.y >= p.sz.w) return;
+    ivec2 s = q * 2, m = p.sz.xy - 1;
+    float d = texelFetch(s_src, min(s, m), 0).r;
+    d = max(d, texelFetch(s_src, min(s + ivec2(1, 0), m), 0).r);
+    d = max(d, texelFetch(s_src, min(s + ivec2(0, 1), m), 0).r);
+    d = max(d, texelFetch(s_src, min(s + ivec2(1, 1), m), 0).r);
+    imageStore(o_dst, q, vec4(d));
+}

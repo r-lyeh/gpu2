@@ -1,0 +1,43 @@
+// vegetation/shore: what the sea leaves on the sand and what grows by it and in it: driftwood, shells, starfish, a line of seaweed, marram grass on the dunes, kelp (src/flora.c says where)
+#import "core/kit"
+void Leaf(Kit *k, const char *mat, vec3 p, float yaw, float len, float w, float lean, int segs, float sway) {      // a long leaf that bends over; sway: how much of the wind, or of the swell, its tip has
+    vec3 out = vec3(cosf(yaw), 0, sinf(yaw)), side = vec3(-sinf(yaw), 0, cosf(yaw)); u32 last = 0; float e = 1.5f - lean * .15f;
+    for (int s : 0..=segs) { float t = (float)s / segs, hw = w * .5f * (s == segs ? .10f : 1 - .4f * t * t); vec3 nn = (out * -.5f + vec3(0, .55f, 0)).norm();
+        u32 v = k.vtx(mat, Vtx(p - side * hw, (nn - side * .4f).norm(), vec2(0, 1 - t), t * sway)); k.vtx(mat, Vtx(p + side * hw, (nn + side * .4f).norm(), vec2(1, 1 - t), t * sway)); if (s) { k.tri(mat, last, last + 1, v + 1); k.tri(mat, last, v + 1, v); } last = v;
+        e -= lean * (.25f + t) * .9f / segs; p = p + (out * cosf(e) + vec3(0, sinf(e), 0)) * (len / segs); }
+}
+struct Drift { float length [[clamp(.4f, 7)]]; float r [[clamp(.02f, .4f)]]; int arms [[clamp(0, 9)]]; }; Drift drift_def = {3.4f, .13f, 5};
+void build_drift(Kit *k, Drift *d) {                            // the sea has taken the bark and the thin twigs, and the sun has bleached the rest
+    float L = d.length; u32 q = k.seed; int seg = k.seg(9, 4); Ring p[6]; for (int i : 0..6) { float t = (float)i / 5; p[i] = Ring(vec3((t - .5f) * L, d.r * .7f + .10f * L * .12f * bell(q, 10 + (u32)i) + .05f * L * t * t, .07f * L * bell(q, 20 + (u32)i)), d.r * (1.15f - .75f * t) * between(q, 30 + (u32)i, .85f, 1.15f), 0); } k.tube("wood/drift", p, 6, seg, true);
+    for (int i : 0..d.arms) { u32 s = key(q, 40 + (u32)i); float t = between(s, 1, .12f, .92f), a = between(s, 2, -1.3f, 1.3f), l = L * between(s, 3, .10f, .30f), r = d.r * between(s, 4, .22f, .5f); vec3 c = p[(int)(t * 5)].p, u = vec3(.6f * (rnd(s, 5) - .2f), cosf(a) * .8f, sinf(a)).norm();
+        Ring b[3] = {Ring(c, r, 0), Ring(c + u * (l * .5f) + vec3(.03f, .02f, 0), r * .7f, 0), Ring(c + u * l + vec3(.10f * l, .10f * l, 0), r * .25f, 0)}; k.tube("wood/drift", b, 3, 5, true); }
+    k.foot = L / 2;
+}
+struct Shells { float r [[clamp(.1f, 2)]]; int n [[clamp(1, 60)]]; bool star; }; Shells shells_def = {.75f, 15, false};
+void build_shells(Kit *k, Shells *t) {
+    int n = k.has(.3f) ? t.n : t.n / 2 + 1; for (int i : 0..n) {
+        u32 q = key(k.seed, (u32)i); float r = t.r * sqrtf(rnd(q, 1)), a = 2 * PI * rnd(q, 2), yaw = 2 * PI * rnd(q, 3), s = between(q, 4, .022f, .055f); vec3 c = vec3(cosf(a) * r, .006f, sinf(a) * r), x = vec3(cosf(yaw), 0, sinf(yaw)), z = vec3(-sinf(yaw), 0, cosf(yaw)); const char *m = rnd(q, 5) < .6f ? "shore/shell" : "shore/shell_b";
+        if (i % 3 == 2) { Ring b[4] = {Ring(c + vec3(0, s * .5f, 0) - x * s, s * .10f, 0), Ring(c + vec3(0, s * .5f, 0), s * .42f, 0), Ring(c + vec3(0, s * .5f, 0) + x * (s * .6f), s * .52f, 0), Ring(c + vec3(0, s * .4f, 0) + x * s, s * .20f, 0)}; k.tube(m, b, 4, 6, true); continue; }      // a whelk
+        u32 o = k.vtx(m, Vtx(c - x * s + vec3(0, .004f, 0), vec3(0, 1, 0), vec2(.5f, 0), 0)), mid = k.vtx(m, Vtx(c + vec3(0, s * .55f, 0), vec3(0, 1, 0), vec2(.5f, .5f), 0)), last = 0; for (int e : 0..=6) { float g = -1.25f + 2.5f * e / 6; vec3 f = x * cosf(g) + z * sinf(g); u32 v = k.vtx(m, Vtx(c - x * (s * .35f) + f * (s * 1.25f), (f + vec3(0, .8f, 0)).norm(), vec2((float)e / 6, 1), 0)); if (e) { k.tri(m, mid, v, last); k.tri(m, mid, last, v); } else { k.tri(m, o, mid, v); k.tri(m, o, v, mid); } if (e == 6) { k.tri(m, o, v, mid); k.tri(m, o, mid, v); } last = v; }      // half of a cockle, its hollow down
+    }
+    if (t.star) for (int j : 0..2) { u32 q = key(k.seed, 90 + (u32)j); float R = between(q, 1, .09f, .15f), a0 = rnd(q, 2) * 6; vec3 c = vec3(bell(q, 3) * t.r * .5f, 0, bell(q, 4) * t.r * .5f); const char *m = "shore/star"; u32 o = k.vtx(m, Vtx(c + vec3(0, .032f, 0), vec3(0, 1, 0), vec2(.5f, .5f), 0)), first = 0, last = 0;
+        for (int i : 0..=10) { float g = a0 + 2 * PI * i / 10, r = i & 1 ? R * .30f : R; vec3 f = vec3(cosf(g), 0, sinf(g)); u32 v = k.vtx(m, Vtx(c + f * r + vec3(0, i & 1 ? .016f : .006f, 0), (f * .6f + vec3(0, 1, 0)).norm(), vec2(.5f + .5f * cosf(g), .5f + .5f * sinf(g)), 0)); if (i) { k.tri(m, o, v, last); k.tri(m, o, last, v); } else first = v; last = v; } (void)first; }
+    k.foot = t.r;
+}
+struct Wrack { float r [[clamp(.2f, 3)]]; int n [[clamp(3, 80)]]; }; Wrack wrack_def = {1.0f, 30};
+void build_wrack(Kit *k, Wrack *t) {                            // what the last high water has thrown up: flat ribbons, one over the other, dark and leathery
+    int n = k.has(.3f) ? t.n : t.n / 3; for (int i : 0..n) { u32 q = key(k.seed, (u32)i); float x = t.r * 1.5f * bell(q, 1) * .6f, z = t.r * .55f * bell(q, 2) * .6f; const char *m = rnd(q, 3) < .3f ? "shore/wrack_b" : "shore/wrack"; float a = rnd(q, 4) * 6.28f, turn = between(q, 8, -.7f, .7f), len = between(q, 5, .3f, .8f), hw = between(q, 6, .015f, .04f); vec3 p = vec3(x, .012f + .03f * rnd(q, 9), z); u32 last = 0;
+        for (int s : 0..=4) { vec3 u = vec3(cosf(a), 0, sinf(a)), o = vec3(-u.z, 0, u.x); float h = hw * (s == 4 ? .3f : 1); u32 v = k.vtx(m, Vtx(p - o * h, (vec3(0, 1, 0) - o * .4f).norm(), vec2(0, s / 4.0f), 0)); k.vtx(m, Vtx(p + o * h + vec3(0, hw * .3f, 0), (vec3(0, 1, 0) + o * .4f).norm(), vec2(1, s / 4.0f), 0)); if (s) { k.tri(m, last, last + 1, v + 1); k.tri(m, last, v + 1, v); } last = v; p = p + u * (len / 4) + vec3(0, .012f * bell(q, 20 + (u32)s), 0); a += turn; } } k.foot = t.r;
+}
+struct Marram { float height [[clamp(.2f, 2)]]; int n [[clamp(3, 90)]]; float r [[clamp(.05f, 1)]]; }; Marram marram_def = {.95f, 40, .24f};
+void build_marram(Kit *k, Marram *t) { int n = k.has(.3f) ? t.n : t.n / 3; for (int i : 0..n) { u32 q = key(k.seed, (u32)i); float a = rnd(q, 1) * 6.28f, d = sqrtf(rnd(q, 2)) * t.r; Leaf(k, "shore/marram", vec3(cosf(a) * d, -.08f, sinf(a) * d), a + bell(q, 3), t.height * between(q, 4, .55f, 1.1f), k.has(.3f) ? .017f : .045f, between(q, 5, .5f, 1.8f), k.has(.3f) ? 3 : 2, 1); } k.foot = t.r; }
+struct Kelp { float height [[clamp(.5f, 12)]]; int stems [[clamp(1, 20)]]; }; Kelp kelp_def = {4.2f, 7};
+void build_kelp(Kit *k, Kelp *t) {                              // a stalk that stands up in the water, long leaves along it that all hang the same way
+    for (int i : 0..t.stems) { u32 q = key(k.seed, (u32)i); float a = rnd(q, 1) * 6.28f, d = .5f * sqrtf(rnd(q, 2)), H = t.height * between(q, 3, .55f, 1.1f); vec3 b = vec3(cosf(a) * d, -.1f, sinf(a) * d), l = vec3(.10f * bell(q, 4), 1, .10f * bell(q, 5)); Ring s[4]; for (int e : 0..4) { float f = (float)e / 3; s[e] = Ring(b + l * (H * f), .018f * (1.2f - .8f * f), f * .8f); } k.tube("shore/kelp", s, 4, 4);
+        int m = k.has(.3f) ? 9 : 4; for (int e : 0..m) { float f = .18f + .82f * e / m; Leaf(k, e & 1 ? "shore/kelp" : "shore/kelp_b", b + l * (H * f), rnd(q, 10 + (u32)e) * 6.28f, between(q, 30 + (u32)e, .55f, 1.15f), between(q, 50 + (u32)e, .06f, .12f), between(q, 70 + (u32)e, .5f, 1.5f), 4, 1); } }
+    k.foot = .6f;
+}
+int main() {
+    recipe("shore/driftwood", "a bleached branch on the sand", drift_def, build_drift); recipe("shore/shells", "shells", shells_def, build_shells); preset("star", "{n: 6, star: true}"); recipe("shore/wrack", "a heap of seaweed on the sand", wrack_def, build_wrack);
+    recipe("shore/marram", "a tuft of dune grass", marram_def, build_marram); recipe("shore/kelp", "a stand of kelp", kelp_def, build_kelp);
+}

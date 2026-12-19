@@ -1,0 +1,40 @@
+# made by library/world/valley.c2
+
+# ---- rock: the noise of terrain.c. What the valleys were filled with later:
+plain 300 -395 128 235 0 6.8 2.6 -0.020 0.002
+
+# ---- water: a highland worn down by rain, and the stream that comes from it
+rain -45 -420 190 90 1
+river 1.5 2.3  104 -478  126 -484  150 -492  176 -497  202 -496  230 -492  256 -491  284 -486  314 -475  342 -463  368 -453  396 -446
+pond 60 -620 260 17 cyan
+pond 215 -165 90 10 mud
+pond 634 -622 90 12 green
+pond -190 440 160 14 green
+
+# ---- plants: a wood that nobody has ever cut
+oldwood 330 -430 420
+
+# ---- people: they come last, and change what they find
+farm 316 -235 80
+hamlet 278 -433 9
+road farm far
+road farm hamlet  205 -690
+fields 300 -385 215 13
+jetty 440 -400 110 3
+
+# ---- time: what the first people left, and nobody has cleared since
+fort 520 -160 330
+fort -430 1450 120
+fort 60 800 110
+tower -60 -330 160
+cave -40 -60 330
+tower 640 -420 160
+tower -300 -500 260
+stacks -16 -1640 260 9
+light 0 -1600 500
+abbey 90 -230 260
+hall 0 0 1400
+ruins 200 -300 850 14
+castle 330 -640 130
+croft 170 -300 120
+stones 430 -300 160 11

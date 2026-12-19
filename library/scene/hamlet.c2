@@ -1,0 +1,12 @@
+// scene/hamlet: the buildings side by side, to look at them:   c2 -Ilibrary library/scene/hamlet.c2 assets/hamlet.glb
+#import "core/kit"
+#import "core/glb"
+#import "farm/house"
+
+int main(int argc, char **argv) {
+    Scene s = {}; Kit g = {}; g.detail = 1; g.quad("soil", vec3(-34, 0, 16), vec3(34, 0, 16), vec3(34, 0, -16), vec3(-34, 0, -16)); s.kit(g, vec3(0, 0, 0));
+    const char *h[] = {"farm/house#1", "farm/house:white#2", "farm/house:small#3", "farm/house#4{walls: 'house/lime', length: 12, windows: 3, chimneys: 2, shed: true}", "farm/chapel#1", "farm/well#1", "farm/bridge#1"};
+    float at[][3] = {{-24, -2, 0}, {-9, -4, .3f}, {6, -2, -.2f}, {22, -5, .5f}, {-16, -12, 0}, {-2, 3, 0}, {8, 9, 0}};
+    for (int i : 0..countof(h)) s.place(h[i], at[i][0], at[i][1], yaw: at[i][2], detail: argc > 2 ? (float)atof(argv[2]) : .6f);
+    return s.save(argc > 1 ? argv[1] : "assets/hamlet.glb") ? 0 : 1;
+}

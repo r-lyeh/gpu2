@@ -1,0 +1,36 @@
+// nature/rock: a boulder: a sphere pushed out by noise and cut by a few planes, with the broken faces of stone. From gpu2's src/rock.c, now smooth where it is worn and sharp where it broke.
+#import "core/kit"
+struct Rock { float size [[clamp(.05, 20), comment("metres across")]]; float flat [[clamp(.3, 1.2), comment("height against width")]]; int cuts [[clamp(0, 16), comment("broken faces: a river stone has none")]]; };
+Rock def = {1, .75, 7};
+void build(Kit *k, Rock *r) {
+    int n = k.seg(14, 4);                                       // the cube-sphere's cells a side
+    u32 q = k.seed;
+    vec3 pl[16]; float pd[16];
+    for (int i : 0..r.cuts) {
+        float u = rnd(q, 10 + (u32)i) * 2 * PI, w = between(q, 30 + (u32)i, -.5f, .9f);
+        pl[i] = vec3(cosf(u) * cosf(w), sinf(w), sinf(u) * cosf(w)); pd[i] = between(q, 50 + (u32)i, .60f, .88f);
+    }
+    float side = r.size / 2;
+    vec3 at(vec3 d, u32 q, vec3 *pl, float *pd, int cuts, float side, float flat) {
+        vec3 p = d * (.80f + .30f * noise(d * 1.7f + vec3(9, 9, 9), q) + .10f * noise(d * 5 + vec3(9, 9, 9), q + 1) + .04f * noise(d * 14 + vec3(9, 9, 9), q + 2));
+        for (int i : 0..cuts) { float o = p.dot(pl[i]) - pd[i]; if (o > 0) p = p - pl[i] * (o * .94f); }
+        p.y = p.y * flat; if (p.y < -.35f) p.y = -.35f;
+        return p * side + vec3(0, side * .22f, 0);              // (sunk in the ground)
+    }
+    for (int f : 0..6) {
+        u32 first = 0;
+        vec3 ax = f / 2 == 0 ? vec3(1, 0, 0) : f / 2 == 1 ? vec3(0, 1, 0) : vec3(0, 0, 1), up = f & 1 ? ax : ax * -1, s = up.side(), b = up.cross(s);
+        for (int j : 0..=n) for (int i : 0..=n) {
+            float x = tanf(((float)i / n * 2 - 1) * PI / 4), y = tanf(((float)j / n * 2 - 1) * PI / 4), e = .02f;
+            vec3 d = (up + s * x + b * y).norm(), p = at(d, q, pl, pd, r.cuts, side, r.flat);
+            vec3 px = at((d + s * e).norm(), q, pl, pd, r.cuts, side, r.flat), py = at((d + b * e).norm(), q, pl, pd, r.cuts, side, r.flat);
+            vec3 m = (px - p).cross(py - p).norm(); if (m.dot(d) < 0) m = m * -1;
+            vec2 uv = f / 2 == 0 ? vec2(p.z, p.y) : f / 2 == 1 ? vec2(p.x, p.z) : vec2(p.x, p.y);
+            u32 v = k.vtx("stone", Vtx(p, m, uv, 0)); if (!i && !j) first = v;
+        }
+        u32 R = (u32)n + 1;
+        for (int j : 0..n) for (int i : 0..n) { u32 a = first + (u32)j * R + (u32)i; k.tri("stone", a, a + 1, a + R + 1); k.tri("stone", a, a + R + 1, a + R); }
+    }
+    k.foot = side;
+}
+int main() { recipe("nature/rock", "boulder", def, build); preset("small", "{size: .35}"); preset("big", "{size: 2.4}"); preset("river", "{cuts: 0, flat: .6}"); }

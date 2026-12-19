@@ -1,0 +1,152 @@
+// farm/ruin: what is left of what people built, long after they went: a round keep with half of it down, pieces of its outer wall, a cottage without its roof, heaps of fallen stone, standing stones.
+// A wall is a row of narrow columns. How high each still stands is a profile along it, broken in steps, because stone falls in courses. Everything has a foot that reaches into the ground.
+#import "core/kit"
+#import "farm/yard"
+
+[[export]] struct Gap { float x0, x1, y0, y1; };                           // a window or a door without its frame: one sees through it
+// where the wall runs: straight from o along al, or round o with the radius r (al is not used)
+[[export]] struct Line { vec3 o, al; float r, len, thick; };
+[[export]] vec3 line_at(Line *l, float u, bool in) {
+    if (l.r <= 0) return l.o + l.al * u + l.al.cross(vec3(0, 1, 0)) * (in ? -l.thick : 0);
+    float a = u / l.r, R = in ? l.r - l.thick : l.r; return l.o + vec3(cosf(a) * R, 0, sinf(a) * R);
+}
+[[export]] float course = .52f, foot_y = -.9f;                             // how high a course of stones is, and how far down a wall goes
+[[export]] float step_down(float h) { return floorf(h / course) * course; }
+// a profile turned round an upright axis, as Kit_lathe does it, with the wall's stones at their own size
+[[export]] void turned(Kit *k, const char *m, vec2 *pr, int n, float x, float z, float y0, int sides) {
+    float R = 0, run = 0; for (int i : 0..n) R = fmaxf(R, pr[i].x);
+    for (int i : 0..n - 1) { float dx = pr[i + 1].x - pr[i].x, dy = pr[i + 1].y - pr[i].y, l = sqrtf(dx * dx + dy * dy); if (l < 1e-6f) continue; u32 v = 0;
+        for (int j : 0..=sides) { float g = 2 * PI * j / sides, c = cosf(g), s = sinf(g); vec3 nn = vec3(c * dy / l, -dx / l, -s * dy / l); for (int e : 0..2) { u32 w = k.vtx(m, Vtx(vec3(x + c * pr[i + e].x, y0 + pr[i + e].y, z - s * pr[i + e].x), nn, vec2(g * R, -y0 - pr[i].y - (e ? l : 0)), 0)); if (!j && !e) v = w; } }
+        for (int j : 0..sides) { u32 a = v + (u32)j * 2; k.tri(m, a, a + 2, a + 3); k.tri(m, a, a + 3, a + 1); } run += l; }
+}
+[[export]] void face(Kit *k, const char *m, Line *l, float u0, float u1, float y0, float y1, bool in) {
+    if (y1 - y0 < .01f) return; vec3 a = line_at(l, u0, in), b = line_at(l, u1, in), up = vec3(0, 1, 0); bool round = l.r > 0; float d = round ? -1 : 1;
+    vec3 flat = (b - a).cross(up).norm() * (in ? -1 : 1) * d, na = round ? (a - l.o).norm() * (in ? -1 : 1) : flat, nb = round ? (b - l.o).norm() * (in ? -1 : 1) : flat; na.y = 0; nb.y = 0;
+    u32 i = k.vtx(m, Vtx(a + up * y0, na, vec2(u0, -y0), 0)); k.vtx(m, Vtx(b + up * y0, nb, vec2(u1, -y0), 0)); k.vtx(m, Vtx(b + up * y1, nb, vec2(u1, -y1), 0)); k.vtx(m, Vtx(a + up * y1, na, vec2(u0, -y1), 0));
+    if (in != round) { k.tri(m, i + 1, i, i + 3); k.tri(m, i + 1, i + 3, i + 2); } else { k.tri(m, i, i + 1, i + 2); k.tri(m, i, i + 2, i + 3); }
+}
+[[export]] void plate(Kit *k, const char *m, Line *l, float u0, float u1, float y, bool up) {      // the top of a column, a sill, the underside of a lintel
+    vec3 h = vec3(0, y, 0), a = line_at(l, u0, false) + h, b = line_at(l, u1, false) + h, c = line_at(l, u1, true) + h, d = line_at(l, u0, true) + h; bool turn = (l.r > 0) != up; if (turn) k.quad(m, a, b, c, d); else k.quad(m, b, a, d, c);
+}
+[[export]] void cheek(Kit *k, const char *m, Line *l, float u, float y0, float y1, bool fwd) {     // across the wall
+    if (y1 - y0 < .01f) return; vec3 a = line_at(l, u, false), b = line_at(l, u, true), lo = vec3(0, y0, 0), hi = vec3(0, y1, 0); if (fwd == (l.r > 0)) k.quad(m, b + lo, a + lo, a + hi, b + hi); else k.quad(m, a + lo, b + lo, b + hi, a + hi);
+}
+[[export]] enum { COLS = 160 };
+[[export]] void ragged(Kit *k, const char *m, Line *l, float *h, int n, Gap *g, int ng) {
+    float w = l.len / n; bool loop = l.r > 0 && fabsf(l.len - 2 * PI * l.r) < .01f;
+    Gap *gap_at(float x, Gap *g, int ng) { for (int i : 0..ng) if (x > g[i].x0 && x < g[i].x1) return &g[i]; return NULL; }
+    for (int i : 0..n) {
+        float u0 = w * i, u1 = w * (i + 1), H = h[i]; if (H <= 0) continue; Gap *q = gap_at((u0 + u1) / 2, g, ng); if (q && q.y0 >= H) q = NULL;
+        for (int s : 0..2) { if (!q) face(k, m, l, u0, u1, foot_y, H, s == 1); else { face(k, m, l, u0, u1, foot_y, q.y0, s == 1); face(k, m, l, u0, u1, q.y1, H, s == 1); } }
+        if (q) plate(k, "house/step", l, u0, u1, q.y0, true); if (!q || q.y1 < H) { plate(k, "stone/moss", l, u0, u1, H, true); if (q) plate(k, "house/step", l, u0, u1, q.y1, false); }
+        for (int s : 0..2) {
+            int j = s ? i + 1 : i - 1; if (loop) j = (j + n) % n; float o = j < 0 || j >= n ? foot_y : h[j] <= 0 ? foot_y : h[j]; Gap *p = j < 0 || j >= n ? NULL : gap_at(w * ((float)j + .5f), g, ng); float u = s ? u1 : u0;
+            float top = q && q.y1 >= H ? q.y0 : H; if (top > o) cheek(k, m, l, u, fmaxf(o, foot_y), top, s == 1);
+            if (p && p != q && p.y0 < H) cheek(k, "house/step", l, u, q ? fmaxf(p.y0, q.y1) : p.y0, fminf(p.y1, fminf(H, fmaxf(o, p.y0))), s == 1);
+        }
+    }
+}
+[[export]] void pile(Kit *k, vec3 c, float R, int n, u32 q) {              // fallen stones, the big ones at the bottom
+    if (!k.has(.3f)) n = n / 4;
+    for (int i : 0..n) { u32 s = key(q, (u32)i); float r = R * sqrtf(rnd(s, 1)), a = 2 * PI * rnd(s, 2), z = between(s, 3, .13f, .34f) * (1.15f - .4f * r / R), y = .42f * R * (1 - r / R) * rnd(s, 4) * .8f;
+        stone(k, i % 3 ? "stone/wall" : "stone/pale", c + vec3(cosf(a) * r, y + z * .25f, sinf(a) * r), vec3(z * between(s, 5, .8f, 1.6f), z * between(s, 6, .5f, .9f), z), s, .45f); }
+}
+
+// the keep: round, thick, its far side fallen in to a man's height
+struct Keep { float radius [[clamp(2.5f, 8)]]; float height [[clamp(5, 22)]]; float left [[clamp(0, 1)]]; }; Keep keep_def = {4.8f, 17.5f, .60f};
+void build_keep(Kit *k, Keep *t) {
+    course = .52f;     Line l = {vec3(0, 0, 0), vec3(1, 0, 0), t.radius, 2 * PI * t.radius, 1.05f}; float h[COLS]; int n = k.seg(96, 18); u32 q = k.seed;
+    for (int i : 0..n) {
+        float a = 2 * PI * ((float)i + .5f) / n, d = fabsf(a - PI) / PI, e = smooth(1 - t.left - .12f, 1 - t.left + .22f, 1 - d);      // (d: 0 on the side that stands)
+        float rag = noise(vec3(cosf(a) * 3 + 5, sinf(a) * 3 + 5, 2), q) * 1.0f + noise(vec3(cosf(a) * 9 + 9, sinf(a) * 9 + 9, 4), q) * .55f;
+        h[i] = step_down(mixf(1.3f + 1.6f * rag, t.height - 1.9f * rag, e)); if (e > .97f && ((int)(a * t.radius / .95f) & 1) && rag > .55f) h[i] = step_down(h[i] - .8f);
+    }
+    float C = l.len; Gap g[9] = {Gap(C * .335f, C * .335f + 1.25f, .05f, 2.3f), Gap(C * .46f, C * .46f + .5f, 3.9f, 5.3f), Gap(C * .60f, C * .60f + .5f, 3.6f, 5.0f), Gap(C * .52f, C * .52f + .85f, 7.4f, 9.2f), Gap(C * .41f, C * .41f + .5f, 7.6f, 9.0f), Gap(C * .64f, C * .64f + .5f, 7.5f, 8.8f), Gap(C * .56f, C * .56f + .7f, 11.2f, 12.9f), Gap(C * .45f, C * .45f + .4f, 11.6f, 12.7f), Gap(C * .50f, C * .50f + .4f, 14.6f, 15.5f)};
+    ragged(k, "castle/wall", &l, h, n, g, 9);
+    if (k.has(.3f)) for (int e : 0..3) for (int i : 0..11) { float a = PI + ((float)i - 5) * .24f, y = 3.3f + 3.6f * e; if (rnd(q, 60 + (u32)(e * 20 + i)) < .25f || y > t.height - 2.2f) continue; float R = t.radius - l.thick - .12f; k.box("stone/dark", cosf(a) * R, sinf(a) * R, .5f, .24f, .24f, y, -a); }      // where the floors' beams lay
+    pile(k, vec3(t.radius * .72f, 0, 0), 2.9f, 46, key(q, 77)); pile(k, vec3(t.radius + 1.2f, 0, 1.6f), 2.2f, 26, key(q, 78)); k.foot = t.radius;
+}
+// a piece of a high wall, along x, its outside toward +z. h0, h1: what stands of it at its two ends
+struct Curtain { float length [[clamp(2, 14)]]; float h0 [[clamp(.3f, 9)]]; float h1 [[clamp(.3f, 9)]]; bool arch; }; Curtain curtain_def = {7, 4.8f, 2.2f, false};
+void build_curtain(Kit *k, Curtain *c) {
+    course = .52f;     Line l = {vec3(-c.length / 2, 0, .5f), vec3(1, 0, 0), 0, c.length, 1.0f}; float h[COLS]; int n = k.seg((int)(c.length / .24f), 5); if (n > COLS) n = COLS;
+    for (int i : 0..n) { float t = ((float)i + .5f) / n, r = noise(vec3(t * c.length * .8f, 3, 7), k.seed) + .5f * noise(vec3(t * c.length * 2.3f, 9, 1), k.seed); h[i] = step_down(mixf(c.h0, c.h1, smooth(.1f, .9f, t)) + 1.3f * (r - .75f)); if (h[i] < .3f) h[i] = .3f; }
+    float m = c.length * .32f; Gap g[2] = {c.arch ? Gap(m - .9f, m + .9f, .05f, 2.6f) : Gap(m - .12f, m + .12f, 1.5f, 2.6f), Gap(c.length * .78f - .12f, c.length * .78f + .12f, 1.5f, 2.5f)};
+    ragged(k, "castle/wall", &l, h, n, g, c.arch ? 1 : 2); u32 q = key(k.seed, 5); pile(k, vec3(c.length * .30f, 0, 1.0f), 1.7f, 18, q); pile(k, vec3(c.length * .42f, 0, -.9f), 1.4f, 12, key(q, 2)); k.foot = c.length / 2;
+}
+// a cottage that nobody has thatched for a hundred years: two gables, a chimney, walls that crumble between them
+struct Croft { float length [[clamp(5, 16)]]; float width [[clamp(4, 8)]]; float eave [[clamp(1.5f, 4)]]; }; Croft croft_def = {9.2f, 5.4f, 2.3f};
+void build_croft(Kit *k, Croft *c) {
+    course = .27f; float L = c.length, W = c.width, E = c.eave, T = .55f; u32 q = k.seed; float h[COLS]; const char *m = "house/stone"; int nl = k.seg(40, 9), nw = k.seg(26, 7);
+    for (int s : 0..2) {
+        Line l = s ? Line(vec3(L / 2, 0, -W / 2), vec3(-1, 0, 0), 0, L, T) : Line(vec3(-L / 2, 0, W / 2), vec3(1, 0, 0), 0, L, T); float low = s ? .35f : .75f;      // (the back wall has come down further)
+        for (int i : 0..nl) { float t = ((float)i + .5f) / nl, r = noise(vec3(t * 5, 2 + 5.f * s, 7), q) + .4f * noise(vec3(t * 15, 5.f * s, 3), q), mid = 4 * t * (1 - t); h[i] = step_down(fmaxf(.35f, E * (1 - mid * (1 - low)) + .5f * (r - .8f))); }
+        Gap g[3] = {Gap(L * .22f - .42f, L * .22f + .42f, .85f, 1.75f), Gap(L * .5f - .5f, L * .5f + .5f, .06f, 1.95f), Gap(L * .78f - .42f, L * .78f + .42f, .85f, 1.75f)}; ragged(k, m, &l, h, nl, g, s ? 0 : 3);
+    }
+    for (int s : 0..2) {
+        Line l = s ? Line(vec3(L / 2, 0, W / 2), vec3(0, 0, -1), 0, W, T) : Line(vec3(-L / 2, 0, -W / 2), vec3(0, 0, 1), 0, W, T);
+        for (int i : 0..nw) { float t = ((float)i + .5f) / nw, up = W / 2 * (1 - fabsf(2 * t - 1)) * 1.1f, r = noise(vec3(t * 6, 11 + 4.f * s, 1), q); h[i] = step_down(E + up * (s ? .62f : 1) - .35f * r - (s && t > .6f ? 1.0f * (t - .6f) / .4f : 0)); }
+        Gap g = Gap(W * .5f - .30f, W * .5f + .30f, 2.5f, 3.2f); ragged(k, m, &l, h, nw, &g, s ? 0 : 1);
+    }
+    k.box(m, -L / 2 + .42f, 0, .62f, .95f, E + W / 2 * 1.1f + 1.7f, -.8f); pile(k, vec3(L * .12f, 0, -W * .5f), 1.6f, 22, key(q, 7)); pile(k, vec3(L * .36f, 0, W * .1f), 1.5f, 16, key(q, 8));
+    if (k.has(.3f)) { Ring p[3] = {Ring(vec3(-L * .3f, .25f, -W * .2f), .11f, 0), Ring(vec3(0, 1.0f, 0), .10f, 0), Ring(vec3(L * .22f, 1.95f, W * .30f), .09f, 0)}; k.tube("wood/weathered", p, 3, 7, true); Ring o[2] = {Ring(vec3(-L * .1f, .15f, W * .25f), .09f, 0), Ring(vec3(L * .25f, .25f, -W * .1f), .08f, 0)}; k.tube("wood/weathered", o, 2, 7, true); }      // two of the roof's beams
+    k.foot = L / 2;
+}
+struct Rubble { float r [[clamp(.5f, 5)]]; int stones [[clamp(4, 120)]]; }; Rubble rubble_def = {1.9f, 44}; void build_rubble(Kit *k, Rubble *r) { pile(k, vec3(0, 0, 0), r.r, r.stones, k.seed); k.foot = r.r; }
+// a stone that people have set on end, long before all the rest
+struct Menhir { float height [[clamp(.8f, 6)]]; float lean [[clamp(0, .5f)]]; }; Menhir menhir_def = {2.7f, .10f};
+void build_menhir(Kit *k, Menhir *m) {
+    enum { R = 9, S = 10 }; int rows = k.has(.3f) ? R : 4; u32 q = k.seed; float H = m.height, w = H * between(q, 1, .19f, .25f), d = w * between(q, 2, .45f, .62f), a = 2 * PI * rnd(q, 3); vec3 P[R + 1][S]; const char *mat = "stone/wall";
+    for (int i : 0..=rows) { float t = (float)i / rows, y = t * (H + .5f) - .5f, f = (1 + .16f * sinf(t * 5 + 9 * rnd(q, 4)) + .08f * bell(q, 40 + (u32)i)) * (1 - .22f * t * t) * (i == rows ? .72f : 1);
+        for (int j : 0..S) { float b = 2 * PI * j / S, c = cosf(b), s = sinf(b), e = powf(powf(fabsf(c), 3.2f) + powf(fabsf(s), 3.2f), -1 / 3.2f), n = 1 + .60f * (noise(vec3(c * 1.6f + 4, y * 1.3f, s * 1.6f + 4), q) - .5f); P[i][j] = vec3(c * w * e * f * n + m.lean * y * cosf(a), y * (1 + (t > .7f ? (t - .7f) * between(q, 5, .15f, .40f) * c : 0)), s * d * e * f * n + m.lean * y * sinf(a)); } }
+    for (int i : 0..rows) for (int j : 0..S) {                   // (worn round: the light runs over the edges, a little of each face stays)
+        int o = (j + 1) % S; vec3 c[4] = {P[i][o], P[i][j], P[i + 1][j], P[i + 1][o]}, f = (c[1] - c[0]).cross(c[3] - c[0]).norm(); int at[4] = {o, j, j, o}; u32 v = 0;
+        for (int e : 0..4) { float t = 2 * PI * at[e] / S; vec3 r = vec3(cosf(t) / w, 0, sinf(t) / d).norm(); u32 x = k.vtx(mat, Vtx(c[e], (r * .65f + f * .35f).norm(), vec2(w * 4 * ((float)j + (at[e] == j ? 0 : 1)) / S, -c[e].y), 0)); if (!e) v = x; }
+        k.tri(mat, v, v + 1, v + 2); k.tri(mat, v, v + 2, v + 3);
+    }
+    vec3 top = vec3(0, 0, 0); for (int j : 0..S) top = top + P[rows][j] * (1.f / S); for (int j : 0..S) { vec3 A = P[rows][j], B = P[rows][(j + 1) % S], n = (A - top).cross(B - top).norm(); if (n.y < 0) n = n * -1; u32 v = k.vtx("stone/moss", Vtx(top, n, vec2(0, 0), 0)); k.vtx("stone/moss", Vtx(B, n, vec2(.3f, 0), 0)); k.vtx("stone/moss", Vtx(A, n, vec2(0, .3f), 0)); k.tri("stone/moss", v, v + 1, v + 2); }
+    k.foot = w;
+}
+// what is left of a church: part 0: its front with a door and two tall windows, 1: its east end with one great window, 2: a piece of its side with three windows and the stumps of its buttresses. Along x, its outside toward +z
+void pointed(Gap *g, int *n, int most, float c, float half, float y0, float spring, float w) {      // an opening with a pointed top, as many narrow gaps as the wall has columns there
+    for (float u = (floorf((c - half) / w) + .5f) * w; u < c + half; u += w) { float t = fabsf(u - c) / half; if (t >= 1 || *n >= most) continue; float R = 1.9f, x = t + R - 1, y = sqrtf(fmaxf(R * R - x * x, 0)); g[(*n)++] = Gap(u - w * .5f, u + w * .5f, y0, spring + half * y); }
+}
+struct Abbey { float length [[clamp(4, 14)]]; float eave [[clamp(2, 12)]]; int part [[clamp(0, 2)]]; float left [[clamp(0, 1)]]; }; Abbey abbey_def = {10.4f, 7.4f, 0, .7f};
+void build_abbey(Kit *k, Abbey *a) {
+    course = .52f; float L = a.length, E = a.eave; Line l = {vec3(-L / 2, 0, .5f), vec3(1, 0, 0), 0, L, 1.0f}; float h[COLS]; int n = k.seg((int)(L / .14f), 12); if (n > COLS) n = COLS; float w = L / n; u32 q = k.seed; Gap g[COLS]; int ng = 0;
+    for (int i : 0..n) {
+        float t = ((float)i + .5f) / n, r = noise(vec3(t * L * .7f, 3, 7), q) + .5f * noise(vec3(t * L * 2.1f, 9, 1), q), top = a.part == 2 ? E : E + (L * .5f - 1) * 1.25f * (1 - fabsf(2 * t - 1));
+        float lost = smooth(a.left - .10f, a.left + .28f, a.part == 2 ? t : t + .15f * (r - .75f)); h[i] = step_down(fmaxf(.8f, top * (1 - .72f * lost) + 1.2f * (r - .75f) * (.3f + lost)));
+    }
+    if (a.part == 0) { pointed(g, &ng, COLS, L * .5f, 1.05f, .05f, 1.9f, w); pointed(g, &ng, COLS, L * .22f, .52f, 3.1f, 5.6f, w); pointed(g, &ng, COLS, L * .78f, .52f, 3.1f, 5.6f, w); }
+    else if (a.part == 1) { pointed(g, &ng, COLS, L * .5f, 1.9f, 1.9f, 5.2f, w); pointed(g, &ng, COLS, L * .16f, .40f, 2.2f, 4.6f, w); pointed(g, &ng, COLS, L * .84f, .40f, 2.2f, 4.6f, w); }
+    else for (int e : 0..3) pointed(g, &ng, COLS, L * (.19f + .31f * e), .62f, 2.0f, 4.2f, w);
+    ragged(k, "castle/wall", &l, h, n, g, ng);
+    float at_h(float *h, int n, float t) { int i = (int)(t * n); return h[i < 0 ? 0 : i >= n ? n - 1 : i]; }
+    for (int e : 0..(a.part == 2 ? 4 : 2)) { float t = a.part == 2 ? .035f + .31f * e : e ? .955f : .045f, H = fminf(at_h(h, n, t), E * .82f) * (.75f + .25f * rnd(q, 50 + (u32)e)); float x = (t - .5f) * L; k.box("castle/pale", x, .5f + .55f, .80f, 1.1f, step_down(H * .55f) + .9f, -.9f); k.box("castle/pale", x, .5f + .35f, .76f, .7f, step_down(H) + .9f, -.9f); }
+    if (a.part == 1 && k.has(.3f)) for (int e : 0..2) k.box("castle/pale", (e ? .62f : -.62f), 0, .20f, .34f, e ? 4.4f : 1.7f, 1.9f);      // what the glass was held by
+    pile(k, vec3(L * .30f, 0, 1.7f), 2.1f, 26, key(q, 5)); pile(k, vec3(L * .36f, 0, -1.2f), 1.9f, 22, key(q, 6)); k.foot = L / 2;
+}
+// a row's one pillar: a square foot, a round shaft in drums, broken off; a tall one still has its capital
+struct Pillar { float height [[clamp(.6f, 8)]]; float r [[clamp(.2f, .8f)]]; bool whole; }; Pillar pillar_def = {3.6f, .42f, false};
+void build_pillar(Kit *k, Pillar *p) {
+    const char *m = "castle/pale"; float r = p.r; int s = k.seg(16, 7); u32 q = k.seed; k.box(m, 0, 0, r * 3.1f, r * 3.1f, .9f, -.6f, 0, .03f); vec2 foot[4] = {vec2(r * 1.42f, 0), vec2(r * 1.45f, .14f), vec2(r * 1.12f, .26f), vec2(r, .34f)}; turned(k, m, foot, 4, 0, 0, .3f, s);
+    float y = .6f; for (int i = 0; y < p.height; i++) { float d = fminf(.72f, p.height - y + .1f), ox = .03f * bell(q, 5 + (u32)i), oz = .03f * bell(q, 25 + (u32)i); vec2 pr[4] = {vec2(r * .97f, 0), vec2(r, .03f), vec2(r * .995f, d - .03f), vec2(r * .97f, d)}; turned(k, m, pr, 4, ox, oz, y, s); y += d; }
+    if (p.whole) { vec2 cap[4] = {vec2(r, 0), vec2(r * 1.1f, .12f), vec2(r * 1.5f, .46f), vec2(r * 1.5f, .50f)}; turned(k, m, cap, 4, 0, 0, y, s); k.box(m, 0, 0, r * 3.1f, r * 3.1f, .24f, y + .48f, 0, .02f); y += .72f; }
+    vec2 top[2] = {vec2(r * (p.whole ? 1.0f : .97f), 0), vec2(.01f, p.whole ? 0 : .05f)}; if (!p.whole) turned(k, "stone/moss", top, 2, 0, 0, y, s); k.foot = r * 1.6f;
+}
+// blocks that have come down: hewn stones, some still two or three together, half sunk in the grass; drums of a pillar among them
+struct Blocks { float r [[clamp(.5f, 8)]]; int stones [[clamp(1, 60)]]; bool drums; }; Blocks blocks_def = {2.6f, 13, false};
+void build_blocks(Kit *k, Blocks *b) {
+    int n = k.has(.3f) ? b.stones : (b.stones + 2) / 3; for (int i : 0..n) {
+        u32 s = key(k.seed, (u32)i); float r = b.r * sqrtf(rnd(s, 1)), a = 2 * PI * rnd(s, 2), x = cosf(a) * r, z = sinf(a) * r, big = between(s, 3, .30f, .62f);
+        if (b.drums && i % 4 == 1) { float R = between(s, 4, .34f, .46f), l = between(s, 5, .5f, .8f), yw = 6 * rnd(s, 6), dx = cosf(yw) * l / 2, dz = sinf(yw) * l / 2, y = R * .62f; Ring p[4] = {Ring(vec3(x - dx, y, z - dz), R * .95f, 0), Ring(vec3(x - dx * .93f, y, z - dz * .93f), R, 0), Ring(vec3(x + dx * .93f, y, z + dz * .93f), R, 0), Ring(vec3(x + dx, y, z + dz), R * .95f, 0)}; k.tube("castle/pale", p, 4, 14, true); continue; }
+        stone(k, i % 3 == 2 ? "castle/pale" : "stone/wall", vec3(x, big * .26f, z), vec3(big * between(s, 7, .8f, 1.5f), big * between(s, 8, .55f, .8f), big * .8f), s, .10f);
+    }
+    k.foot = b.r;
+}
+int main() {
+    recipe("farm/abbey", "a wall of a ruined church, along x", abbey_def, build_abbey); preset("east", "{part: 1, left: .85}"); preset("side", "{part: 2, length: 11, eave: 6.6, left: .62}"); recipe("farm/pillar", "a pillar, broken off", pillar_def, build_pillar); preset("whole", "{height: 5.2, whole: true}"); recipe("farm/blocks", "hewn stones that have come down", blocks_def, build_blocks); preset("drums", "{drums: true, r: 3.4, stones: 16}");
+    recipe("farm/keep", "a round tower, half of it fallen, toward +x", keep_def, build_keep); recipe("farm/curtain", "a piece of a castle's wall, along x", curtain_def, build_curtain); recipe("farm/croft", "a cottage without its roof, its front toward +z", croft_def, build_croft);
+    recipe("farm/rubble", "a heap of fallen stones", rubble_def, build_rubble); recipe("farm/menhir", "a standing stone", menhir_def, build_menhir);
+}

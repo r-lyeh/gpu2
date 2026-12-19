@@ -1,0 +1,26 @@
+// scene/sounds: makes every sound of sound/ and writes them into one file, which src/sound.c plays:
+//   c2 -O3 -Ilibrary library/scene/sounds.c2 assets/sounds.bin          # or `list`, or a folder's name with a / at its end: a .wav of each, to listen to
+// The file (little endian): "SND1", how many, the rate; of each its name (24), where its samples start, how many, 1 when it goes round, which take; then the samples (16 bits).
+#import "core/dsp"
+#import "sound/weather"
+#import "sound/water"
+#import "sound/birds"
+#import "sound/small"
+struct Entry { char name[24]; u32 first, count, loop, take; };
+int main(int argc, char **argv) {
+    const char *path = argc > 1 ? argv[1] : "assets/sounds.bin"; bool folder = path[strlen(path) - 1] == '/';
+    if (!strcmp(path, "list")) { for (Sound *s : sounds) printf("%-20s %5.1f s  x%d  %s\n", s.name, s.seconds, s.takes, s.desc); return 0; }
+    array(Entry) E = {}; array(i16) S = {};
+    for (Sound *s : sounds) for (int t : 0..s.takes) {
+        Clip c = {}; c.n = (int)(s.seconds * RATE); c.s = calloc((size_t)c.n, sizeof(float)); c.loop = s.loop; u32 h = 2166136261u; for (const char *p = s.name; *p; p++) h = (h ^ (u32)(unsigned char)*p) * 16777619u; c.seed = key(h, (u32)t); s.build(&c);
+        double sum = 0; float top = 1e-6f; for (int i : 0..c.n) { sum += c.s[i] * c.s[i]; top = fmaxf(top, fabsf(c.s[i])); }
+        float g = s.loop ? .14f / (sqrtf((float)(sum / c.n)) + 1e-6f) : .85f / top; if (g * top > .98f) g = .98f / top;      // (what goes on is made even by its power, what is heard once by its peak)
+        int n = c.n; if (!s.loop) while (n > RATE / 50 && fabsf(c.s[n - 1]) * g < .002f) n--;
+        Entry e = {}; snprintf(e.name, sizeof e.name, "%s", s.name); e.first = (u32)S.count(); e.count = (u32)n; e.loop = s.loop; e.take = (u32)t; E.push(e);
+        for (int i : 0..n) S.push((i16)(c.s[i] * g * 32767)); free(c.s);
+        if (folder) { char f[256]; snprintf(f, sizeof f, "%s%s_%d.wav", path, s.name, t); for (char *p = f + strlen(path); *p; p++) if (*p == '/') *p = '_'; FILE *w = fopen(f, "wb"); if (!w) return 1; u32 b = (u32)n * 2, r[2] = {RATE, RATE * 2}, v = 36 + b, l = 16; u16 a[2] = {1, 1}, z[2] = {2, 16}; fwrite("RIFF", 1, 4, w); fwrite(&v, 4, 1, w); fwrite("WAVEfmt ", 1, 8, w); fwrite(&l, 4, 1, w); fwrite(a, 2, 2, w); fwrite(r, 4, 2, w); fwrite(z, 2, 2, w); fwrite("data", 1, 4, w); fwrite(&b, 4, 1, w); fwrite(S.data() + e.first, 2, (size_t)n, w); fclose(w); }
+    }
+    if (folder) return 0;
+    FILE *f = fopen(path, "wb"); if (!f) { printf("can't write %s\n", path); return 1; } u32 h[2] = {(u32)E.count(), RATE}; fwrite("SND1", 1, 4, f); fwrite(h, 4, 2, f); fwrite(E.data(), sizeof(Entry), E.count(), f); fwrite(S.data(), 2, S.count(), f);
+    printf("%s: %u sounds, %.0f s, %.1f MB\n", path, h[0], (double)S.count() / RATE, ftell(f) / 1e6); fclose(f); return 0;
+}

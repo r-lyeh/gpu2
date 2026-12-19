@@ -1,0 +1,32 @@
+// life/deer: a roe deer, facing +x, feet on the ground: grazing or on the look-out, a doe or a buck. All tubes: body, neck and head, four legs with their joints, ears, antlers; the pale patch behind is what is seen of one that leaves.
+#import "core/kit"
+struct Deer { string pose [[comment("graze or look")]]; bool buck; float height [[clamp(.4f, 1.6f), comment("at the shoulder, metres")]]; };
+Deer deer_def = {"graze", false, .74f};
+void build_deer(Kit *k, Deer *d) {
+    float s = d.height / .74f * between(k.seed, 1, .94f, 1.06f), turn = .16f * bell(k.seed, 2) * .5f; bool up = !strcmp(d.pose, "look"); int n = k.seg(18, 5), leg = k.seg(10, 4);
+    vec3 at(float x, float y, float z, float s) { return vec3(x * s, y * s, z * s); }
+    #define R3(x, y, z, r) Ring(at(x, y, z, s), (r) * s, 0)
+    Ring body[8] = {R3(-.53f, .69f, 0, .05f), R3(-.49f, .69f, 0, .125f), R3(-.38f, .69f, 0, .168f), R3(-.12f, .665f, 0, .182f), R3(.12f, .655f, 0, .176f), R3(.30f, .665f, 0, .160f), R3(.42f, .71f, 0, .120f), R3(.49f, .77f, 0, .085f)};
+    k.tube("fur/roe", body, 8, n);
+    vec3 neck[4], head[5]; float nr[4] = {.115f, .088f, .068f, .058f}, hr[5] = {.050f, .066f, .060f, .036f, .024f};
+    if (up) { neck[0] = vec3(.38f, .72f, 0); neck[1] = vec3(.49f, .85f, turn * .1f); neck[2] = vec3(.55f, .98f, turn * .3f); neck[3] = vec3(.58f, 1.07f, turn * .4f); head[0] = vec3(.55f, 1.10f, turn * .35f); head[1] = vec3(.61f, 1.10f, turn * .5f); head[2] = vec3(.69f, 1.07f, turn * .8f); head[3] = vec3(.80f, 1.02f, turn * 1.2f); head[4] = vec3(.85f, .995f, turn * 1.4f); }
+    else { neck[0] = vec3(.38f, .70f, 0); neck[1] = vec3(.58f, .62f, turn * .2f); neck[2] = vec3(.74f, .44f, turn * .5f); neck[3] = vec3(.83f, .30f, turn * .7f); head[0] = vec3(.82f, .33f, turn * .7f); head[1] = vec3(.86f, .27f, turn * .8f); head[2] = vec3(.89f, .20f, turn * .9f); head[3] = vec3(.93f, .09f, turn); head[4] = vec3(.94f, .045f, turn); }
+    Ring a[4], b[5]; for (int i : 0..4) a[i] = Ring(neck[i] * s, nr[i] * s, 0); for (int i : 0..5) b[i] = Ring(head[i] * s, hr[i] * s, 0);
+    k.tube("fur/roe", a, 4, n); k.tube("fur/roe", b, 5, n);
+    vec3 f = (head[4] - head[1]).norm(), top = up ? vec3(-.25f, 1, 0) : vec3(.55f, .75f, 0); top = (top - f * f.dot(top)).norm();
+    Ring nose[2] = {Ring((head[4] - f * .012f) * s, .027f * s, 0), Ring((head[4] + f * .016f) * s, .014f * s, 0)}; k.tube("fur/dark", nose, 2, leg, true);
+    for (int e : 0..2) {
+        float z = e ? 1.f : -1.f; vec3 r = head[1] + top * .045f + vec3(0, 0, z * .040f), q = (top * .8f + vec3(0, 0, z * .75f) - f * .25f).norm();
+        Ring ear[3] = {Ring(r * s, .014f * s, 0), Ring((r + q * .06f) * s, .030f * s, 0), Ring((r + q * .135f) * s, .004f * s, 0)}; k.tube("fur/roe", ear, 3, leg);
+        if (d.buck) { vec3 h = head[1] + top * .055f + vec3(0, 0, z * .018f), w = (top + vec3(0, 0, z * .22f)).norm(); Ring horn[3] = {Ring(h * s, .012f * s, 0), Ring((h + w * .11f - f * .02f) * s, .009f * s, 0), Ring((h + w * .21f) * s, .003f * s, 0)}; k.tube("bark/grey", horn, 3, 4);
+            Ring tine[2] = {Ring((h + w * .10f - f * .02f) * s, .007f * s, 0), Ring((h + w * .15f + f * .05f) * s, .002f * s, 0)}; k.tube("bark/grey", tine, 2, 3); }
+        float o = .05f * bell(k.seed, 5 + (u32)e) * .6f, p = .05f * bell(k.seed, 8 + (u32)e) * .6f, y = z * .072f;
+        Ring fore[6] = {R3(.30f, .62f, y * .9f, .085f), R3(.31f, .47f, y, .050f), R3(.32f + o, .29f, y, .026f), R3(.32f + o * 1.5f, .08f, y, .016f), R3(.33f + o * 1.6f, .035f, y, .020f), R3(.345f + o * 1.6f, 0, y, .023f)};
+        Ring hind[7] = {R3(-.38f, .66f, y * .85f, .125f), R3(-.35f, .50f, y, .080f), R3(-.40f + p, .37f, y, .042f), R3(-.475f + p, .29f, y, .026f), R3(-.455f + p * 1.4f, .08f, y, .017f), R3(-.445f + p * 1.5f, .035f, y, .020f), R3(-.43f + p * 1.5f, 0, y, .023f)};
+        k.tube("fur/roe", fore, 6, leg); k.tube("fur/roe", hind, 7, leg);
+    }
+    Ring rump[3] = {R3(-.475f, .70f, 0, .118f), R3(-.525f, .695f, 0, .085f), R3(-.545f, .69f, 0, .03f)}; k.tube("fur/white", rump, 3, n, true);
+    #undef R3
+    k.foot = .5f * s;
+}
+int main() { recipe("life/deer", "a roe deer", deer_def, build_deer); preset("look", "{pose: 'look'}"); preset("buck", "{pose: 'look', buck: true}"); }

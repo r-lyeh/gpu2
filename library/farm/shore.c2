@@ -1,0 +1,33 @@
+// farm/shore: what people keep by a lake: a jetty on posts, a rowing boat, a rack where the nets dry.
+#import "core/kit"
+struct Jetty { float length [[clamp(3, 40)]]; float width [[clamp(.8f, 4)]]; float high [[clamp(.3f, 2)]]; }; Jetty jetty_def = {15, 1.7f, .72f};
+void build_jetty(Kit *k, Jetty *j) {                            // from the land out along +x; y 0 is the water
+    float L = j.length, W = j.width, H = j.high; u32 q = k.seed; bool near_ = k.has(.3f); int n = near_ ? (int)(L / .19f) : 6;
+    for (int s : 0..2) k.box("wood/weathered", L / 2, (s ? 1 : -1) * W * .36f, L, .13f, .15f, H - .15f, 0);
+    if (near_) for (int i : 0..n) { u32 s = key(q, (u32)i); if (rnd(s, 1) < .035f && i > 3) continue; k.box(rnd(s, 2) < .25f ? "wood/dark" : "wood/weathered", L * ((float)i + .5f) / n, .05f * bell(s, 3), .165f, W * between(s, 4, .96f, 1.06f), .045f, H + .012f * bell(s, 5), .02f * bell(s, 6)); }
+    else k.box("wood/weathered", L / 2, 0, L, W, .05f, H, 0);
+    int p = (int)(L / 2.4f) + 1; for (int i : 0..p) for (int s : 0..2) { u32 c = key(q, 300 + (u32)(i * 2 + s)); float x = .35f + (L - .7f) * i / (p - 1), z = (s ? 1 : -1) * W * .5f, top = H + (i == p - 1 || rnd(c, 1) < .35f ? between(c, 2, .45f, .95f) : .02f); Ring r[3] = {Ring(vec3(x + .06f * bell(c, 3), -3.2f, z + .06f * bell(c, 4)), .10f, 0), Ring(vec3(x, H * .4f, z), .095f, 0), Ring(vec3(x + .02f * bell(c, 5), top, z), .085f, 0)}; k.tube("wood/dark", r, 3, k.seg(8, 4), true); }
+    k.foot = W;
+}
+struct Boat { float length [[clamp(2, 9)]]; float beam [[clamp(.7f, 3)]]; }; Boat boat_def = {4.4f, 1.5f};
+void build_boat(Kit *k, Boat *b) {                              // along x, its bow at +x; y 0 is the water: the keel lies a hand below
+    enum { S = 10, R = 6 }; float L = b.length, B = b.beam; int ns = k.has(.3f) ? S : 5, nr = k.has(.3f) ? R : 3;
+    vec3 hull(float t, float a, float L, float B, float in) { float u = 2 * t - 1, w = B / 2 * powf(fmaxf(1 - powf(fabsf(u), u > 0 ? 2.1f : 3.4f), 0), .75f) + (u < 0 ? .20f * B * (1 - t * 2) * .8f : .012f), sheer = .40f + .20f * u * u + (u > 0 ? .10f * u : 0), keel = -.17f + .14f * powf(fabsf(u), 4); float c = sinf(a * PI / 2), y = keel + (sheer - keel) * powf(1 - cosf(a * PI / 2), .85f); return vec3((t - .5f) * L + (u > 0 ? .10f * L * u * a * a : 0), y + in * .5f, fmaxf(w * powf(c, .72f) - in, 0)); }
+    for (int s : 0..2) for (int side : 0..2) for (int i : 0..ns) for (int r : 0..nr) {
+        float z = s ? 1 : -1, in = side ? .035f : 0, t0 = (float)i / ns, t1 = (float)(i + 1) / ns, a0 = (float)r / nr, a1 = (float)(r + 1) / nr; vec3 A = hull(t0, a0, L, B, in), C = hull(t1, a0, L, B, in), D = hull(t1, a1, L, B, in), E = hull(t0, a1, L, B, in); A.z *= z; C.z *= z; D.z *= z; E.z *= z;
+        const char *m = side ? "wood/weathered" : r == nr - 1 ? "paint/white" : "wood/dark"; if ((z > 0) != (side == 1)) k.quad(m, A, C, D, E); else k.quad(m, C, A, E, D);
+    }
+    for (int s : 0..2) { vec3 A = hull(0, 0, L, B, 0), top = hull(0, 1, L, B, 0); (void)A; vec3 l = vec3(top.x, top.y, top.z * (s ? 1 : -1)); if (!s) { k.quad("wood/weathered", vec3(top.x, -.05f, 0), vec3(top.x, -.05f, 0), vec3(top.x, top.y, top.z), vec3(top.x, top.y, -top.z)); k.quad("wood/weathered", vec3(top.x, -.05f, 0), vec3(top.x, -.05f, 0), vec3(top.x, top.y, -top.z), vec3(top.x, top.y, top.z)); } (void)l; }      // the stern
+    for (int i : 0..3) k.box("wood/weathered", (-.30f + .29f * i) * L, 0, .24f, B * (i == 1 ? .92f : .80f), .035f, .20f, 0);      // the benches
+    k.box("wood/weathered", 0, 0, L * .72f, B * .42f, .03f, -.07f, 0);                                              // the floor
+    if (k.has(.3f)) for (int s : 0..2) { float z = (s ? 1 : -1) * B * .20f; Ring o[3] = {Ring(vec3(-.40f * L, .27f, z), .022f, 0), Ring(vec3(.12f * L, .27f, z * 1.2f), .020f, 0), Ring(vec3(.30f * L, .28f, z * 1.2f), .016f, 0)}; k.tube("wood/pale", o, 3, 5, true); k.box("wood/pale", .36f * L, z * 1.2f, .62f, .13f, .018f, .275f, 0); }      // the oars
+    k.foot = L / 2;
+}
+struct Nets { float length [[clamp(2, 12)]]; }; Nets nets_def = {5.2f};
+void build_nets(Kit *k, Nets *n) {                              // along x: posts with a pole on them, the net over it
+    float L = n.length, H = 1.65f; u32 q = k.seed; int m = 3; for (int i : 0..m) for (int s : 0..2) { float x = (-.5f + (float)i / (m - 1)) * L; Ring r[2] = {Ring(vec3(x, -.3f, s ? .55f : -.55f), .045f, 0), Ring(vec3(x + .02f, H + .12f, s ? -.06f : .06f), .035f, 0)}; k.tube("wood/weathered", r, 2, k.seg(6, 3), true); }
+    Ring p[2] = {Ring(vec3(-.54f * L, H, 0), .035f, 0), Ring(vec3(.54f * L, H - .02f, 0), .03f, 0)}; k.tube("wood/weathered", p, 2, k.seg(6, 3), true); if (!k.has(.3f)) return;
+    int nx = (int)(L / .22f); for (int s : 0..2) for (int i : 0..=nx) { float x = (-.46f + .92f * (float)i / nx) * L, len = H * (.62f + .16f * noise(vec3(x * 1.3f, 3.f * s, 1), q)), z = s ? 1 : -1; for (int d : 0..2) { float x1 = x + (d ? 1 : -1) * len * .33f; if (fabsf(x1) > .47f * L) continue; Ring r[3] = {Ring(vec3(x, H + .03f, 0), .007f, .1f), Ring(vec3((x + x1) / 2, H - len * .5f, z * .10f), .007f, .1f), Ring(vec3(x1, H - len, z * .13f), .007f, .1f)}; k.tube("wood/pale", r, 3, 3); } if (i % 3 == 1) k.box("fungus", x, z * .13f, .09f, .05f, .05f, H - len - .02f, 0); }      // (its corks)
+    k.foot = L / 2;
+}
+int main() { recipe("farm/jetty", "a jetty on posts, out along +x", jetty_def, build_jetty); recipe("farm/boat", "a rowing boat, its bow toward +x", boat_def, build_boat); recipe("farm/nets", "a rack with a net on it", nets_def, build_nets); }

@@ -1,0 +1,138 @@
+#version 450
+// scatter.comp: rocks over the terrain, made, culled and sorted by LOD here (src/gpu.c r__rk_*), one thread per cell of a grid that follows the camera (snapped to
+// the cell, so the rocks stay put). A hash of the cell decides whether a rock lies in it (more on steep ground), where, how big, how turned and stretched; the height
+// texture gives the ground (the same as the vegetation's). A rock outside the view or behind the depth pyramid (hiz.comp, made from this frame's depth: the terrain,
+// the plants and the model hide it) is dropped; the rest go to the list of their LOD (by the size of the error on the screen, like the props), whose indirect draw
+// counts them (atomic). No CPU work, no upload: the scattering is "virtual" like the vegetation.
+//@msl 0 0 0 0 0
+//@msl 0 1 0 1 1
+//@msl 0 2 0 2 2
+//@msl 0 3 0 3 3
+//@msl 0 4 0 4 4
+//@msl 0 5 0 5 5
+//@msl 0 6 0 6 6
+//@msl 0 7 0 7 7
+//@msl 0 8 0 8 8
+//@msl 0 9 0 9 9
+//@msl 0 10 0 10 10
+//@msl 0 11 0 11 11
+//@msl 1 0 1 0 0
+//@msl 1 1 2 0 0
+//@msl 2 0 0 0 0
+layout(local_size_x = 64) in;
+//@msl 0 12 0 12 12
+layout(set = 0, binding = 12) uniform sampler2D s_way;                    // b: how far what people have built is (1: 8 m or more), g: how far the middle of the road
+layout(set = 0, binding = 11) uniform sampler2DArray s_vt;                // the terrain's material (rgb) and sun shadow (a)
+layout(set = 0, binding = 0) uniform sampler2D s_hm;
+layout(set = 0, binding = 1) uniform sampler2D s_h0;
+layout(set = 0, binding = 2) uniform sampler2D s_h1;
+layout(set = 0, binding = 3) uniform sampler2D s_h2;
+layout(set = 0, binding = 4) uniform sampler2D s_h3;
+layout(set = 0, binding = 5) uniform sampler2D s_h4;
+layout(set = 0, binding = 6) uniform sampler2D s_h5;
+layout(set = 0, binding = 7) uniform sampler2D s_h6;
+layout(set = 0, binding = 8) uniform sampler2D s_h7;
+layout(set = 0, binding = 9) uniform sampler2D s_h8;
+layout(set = 0, binding = 10) uniform sampler2D s_h9;
+layout(std430, set = 1, binding = 0) buffer I { vec4 inst[]; };           // per LOD a list of up to scr.z rocks, 3 vec4 each (see rock.vert)
+layout(std430, set = 1, binding = 1) buffer A { uint args[]; };           // per LOD an indexed indirect draw: its instance count is this frame's rocks
+layout(set = 2, binding = 0) uniform U {
+    vec4 pl[6];               // the view's planes (world)
+    mat4 vp;                  // view-projection (with this frame's jitter: the same as the depth)
+    vec4 cam;                 // xyz, w: the cell (m)
+    vec4 hp;                  // the height texture: hmin, hrange, window; w: the water level (rocks deeper than 1 m under it are left out; -1e9: no water)
+    vec4 g;                   // x: cells across, y: density (1 the default), z: LOD factor (pixels per unit of error at 1 m / tolerance), w: the pyramid's levels (0: no occlusion test)
+    vec4 err[2];              // LOD 0..5's error (mesh units); err[1].z: LODs, err[1].w: the radius (m)
+    vec4 scr;                 // xy: the target's size (pixels), z: the most rocks a LOD's list holds
+    vec4 mlo, mhi;            // the model's bounds (world, xz), w: 1 when there is one; mlo.y: half the world's side (m); mhi.y: 1 when s_way is there
+    vec4 lv[6];               // the material's clipmap levels (as veg.vert's)
+} u;
+vec4 vt_at(vec2 xz) {                                                    // the finest level that holds this spot
+    for (int i = 0; i < 6; i++) {
+        vec2 uv = (xz - u.lv[i].xy) * u.lv[i].z + 0.5;
+        if (max(abs(uv.x - 0.5), abs(uv.y - 0.5)) < 0.4 || i == 5) return textureLod(s_vt, vec3(uv, float(i)), 0.0);
+    }
+    return vec4(0.3, 0.3, 0.3, 1.0);
+}
+float height(vec2 xz) { return u.hp.x + u.hp.y * textureLod(s_hm, (xz + 0.5 * u.hp.z) / u.hp.z, 0.0).r; }
+uint hash(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
+float rnd(inout uint h) { h = hash(h); return float(h & 0xffffffu) / 16777215.0; }
+float hz(int k, ivec2 t) {
+    switch (k) {
+    case 0: return texelFetch(s_h0, t, 0).r;
+    case 1: return texelFetch(s_h1, t, 0).r;
+    case 2: return texelFetch(s_h2, t, 0).r;
+    case 3: return texelFetch(s_h3, t, 0).r;
+    case 4: return texelFetch(s_h4, t, 0).r;
+    case 5: return texelFetch(s_h5, t, 0).r;
+    case 6: return texelFetch(s_h6, t, 0).r;
+    case 7: return texelFetch(s_h7, t, 0).r;
+    case 8: return texelFetch(s_h8, t, 0).r;
+    case 9: return texelFetch(s_h9, t, 0).r;
+    }
+    return 1.0;
+}
+bool occluded(vec3 c, float r) {                                          // (the same test as cull.comp's, in world space)
+    vec2 lo = vec2(1e9), hi = vec2(-1e9);
+    float zmin = 1.0;
+    for (int i = 0; i < 8; i++) {
+        vec3 p = c + r * vec3((i & 1) != 0 ? 1.0 : -1.0, (i & 2) != 0 ? 1.0 : -1.0, (i & 4) != 0 ? 1.0 : -1.0);
+        vec4 h = u.vp * vec4(p, 1.0);
+        if (h.w < 1e-4) return false;
+        vec3 nd = h.xyz / h.w;
+        vec2 px = vec2(nd.x * 0.5 + 0.5, 0.5 - nd.y * 0.5) * u.scr.xy;
+        lo = min(lo, px); hi = max(hi, px);
+        zmin = min(zmin, nd.z);
+    }
+    if (zmin <= 0.0) return false;
+    ivec2 a = ivec2(clamp(lo - 1.0, vec2(0.0), u.scr.xy - 1.0)), b = ivec2(clamp(hi + 1.0, vec2(0.0), u.scr.xy - 1.0));
+    int levels = int(u.g.w), k = 0;
+    while (k < levels - 1 && ((b.x >> (k + 1)) - (a.x >> (k + 1)) > 1 || (b.y >> (k + 1)) - (a.y >> (k + 1)) > 1)) k++;
+    ivec2 ta = a >> (k + 1), tb = b >> (k + 1);
+    float d = max(max(hz(k, ta), hz(k, ivec2(tb.x, ta.y))), max(hz(k, ivec2(ta.x, tb.y)), hz(k, tb)));
+    return zmin > d;
+}
+void main() {
+    uint id = gl_GlobalInvocationID.x, n = uint(u.g.x);
+    if (id >= n * n) return;
+    float C = u.cam.w;
+    ivec2 cell = ivec2(floor(u.cam.xz / C)) - int(n / 2u) + ivec2(int(id % n), int(id / n));
+    uint h = hash(uint(cell.x) * 73856093u ^ uint(cell.y) * 19349663u ^ 0x5bd1e995u);
+    float r1 = rnd(h), r2 = rnd(h), r3 = rnd(h), r4 = rnd(h), r5 = rnd(h), r6 = rnd(h), r7 = rnd(h), r8 = rnd(h);
+    vec2 xz = (vec2(cell) + vec2(r2, r3) * 0.8 + 0.1) * C;
+    float R = u.err[1].w, d2 = length(xz - u.cam.xz);
+    if (d2 > R) return;
+    if (u.mlo.w > 0.5 && all(greaterThan(xz, u.mlo.xz - 4.0)) && all(lessThan(xz, u.mhi.xz + 4.0))) return;      // not inside the model
+    if (max(abs(xz.x), abs(xz.y)) > u.mlo.y - 1.0) return;                   // (past the edge there is no ground)
+    float y = height(xz);
+    if (y < u.hp.w - 1.0) return;
+    vec3 gn = normalize(vec3(height(xz - vec2(1.5, 0.0)) - height(xz + vec2(1.5, 0.0)), 3.0, height(xz - vec2(0.0, 1.5)) - height(xz + vec2(0.0, 1.5))));
+    float slope = 1.0 - gn.y;
+    float p = u.g.y * (0.06 + 0.5 * smoothstep(0.08, 0.35, slope));          // a few on the flat, many on the steep ground
+    if (r1 > p) return;
+    float s = mix(0.25, 0.9, r4 * r4) * (r5 > 0.93 ? 2.6 : 1.0) * (1.0 + slope);      // mostly small stones, now and then a boulder; bigger where it is steep
+    if (s < 0.5 && d2 > R * 0.45) return;                                    // (the small ones only near: far away they are less than a pixel)
+    if (u.mhi.y > 0.5) { vec2 w = abs(textureLod(s_way, (xz + 2048.0) / 4096.0, 0.0).bg) * 8.0; if (w.x < 0.5 + 1.2 * s || w.y < 2.3 + 1.2 * s) return; }      // (cleared: for a wall, a fence, the road)
+    vec4 b = vec4(r6 * 6.2831853, mix(0.6, 1.05, r7), mix(0.8, 1.25, r8), mix(0.8, 1.25, fract(r8 * 7.31)));
+    vec4 a = vec4(xz.x, y + 0.15 * s * b.y - slope * s * 0.5, xz.y, s);       // sunk into the ground, deeper on a slope (the uphill side would float)
+    vec3 c = a.xyz + vec3(0.0, 0.25 * s * b.y, 0.0);
+    float rad = 1.25 * s * max(b.z, b.w);
+    for (int k = 0; k < 6; k++)
+        if (dot(u.pl[k].xyz, c) + u.pl[k].w < -rad) return;
+    if (u.g.w > 0.5 && occluded(c, rad)) return;
+    float dist = max(length(c - u.cam.xyz) - rad, 0.5);
+    int nl = int(u.err[1].z), l = 0;
+    for (int k = nl - 1; k >= 1; k--) {
+        float e = k < 4 ? u.err[0][k] : u.err[1][k - 4];
+        if (e * s * max(b.y, max(b.z, b.w)) * u.g.z / dist <= 1.0) { l = k; break; }
+    }
+    uint slot = atomicAdd(args[uint(l) * 5u + 1u], 1u);
+    atomicAdd(args[30u + uint(l) * 4u + 1u], 1u);                           // (the same count for the LOD's shadow patches: a plain indirect draw after the 6 indexed ones)
+    vec4 g = vt_at(xz);
+    float lum = dot(g.rgb, vec3(0.3, 0.5, 0.2));
+    vec3 tint = mix(vec3(1.0), g.rgb / max(lum, 0.02), 0.3) * mix(0.75, 1.2, fract(r6 * 13.7));      // a little of the ground's colour (soil, moss), and a shade of its own
+    uint o = (uint(l) * uint(u.scr.z) + slot) * 3u;
+    inst[o] = a;
+    inst[o + 1u] = b;
+    inst[o + 2u] = vec4(tint, g.a);
+}

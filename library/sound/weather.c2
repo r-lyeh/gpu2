@@ -1,0 +1,20 @@
+// sound/weather: the wind in the open, in leaves, in needles, in dry grass; rain on the ground and on leaves; thunder far off. How strong each is at a moment is up to src/sound.c: these are even, and go round.
+#import "core/dsp"
+void open_air(Clip *c) { c.bed(30, 220, 2.6f, c.seed, .35f, 1.3f); c.bed(180, 700, .55f, key(c.seed, 1), .5f, .9f); }
+void leaves(Clip *c) {                                          // thousands of leaves, each brushing the next: short dry grains over a soft hiss
+    c.bed(1500, 6500, .22f, c.seed, .45f, .7f); int n = (int)(c.n / (float)RATE * 420);
+    for (int i : 0..n) { u32 q = key(c.seed, 100 + (u32)i); float t = rnd(q, 1) * c.n / RATE, thick = .25f + slow(key(c.seed, 7), t * 1.1f); if (rnd(q, 6) > thick) continue; c.puff(t, between(q, 2, .008f, .045f), 1800 * powf(4, rnd(q, 3)), 1.6f, .30f * powf(rnd(q, 4), 2), q); }
+}
+void needles(Clip *c) { c.bed(500, 2600, .55f, c.seed, .30f, 1.6f); c.bed(1200, 3400, .28f, key(c.seed, 3), .55f, 1.0f); }      // a pine wood does not rustle, it sighs
+void grass(Clip *c) { c.bed(2600, 9000, .16f, c.seed, .7f, .45f); for (int i : 0..(int)(c.n / (float)RATE * 60)) { u32 q = key(c.seed, 100 + (u32)i); c.puff(rnd(q, 1) * c.n / RATE, between(q, 2, .03f, .12f), between(q, 3, 3000, 7000), 1.2f, .14f * rnd(q, 4), q, .4f); } }
+void rain(Clip *c) {
+    c.bed(900, 8000, .20f, c.seed, .10f, .8f); for (int i : 0..(int)(c.n / (float)RATE * 700)) { u32 q = key(c.seed, 100 + (u32)i); float a = powf(rnd(q, 4), 5); c.puff(rnd(q, 1) * c.n / RATE, between(q, 2, .003f, .012f), 1400 * powf(5, rnd(q, 3)), 1.4f, .10f + .9f * a, q, .02f); }
+}
+void rain_leaves(Clip *c) { for (int i : 0..(int)(c.n / (float)RATE * 260)) { u32 q = key(c.seed, 100 + (u32)i); float a = powf(rnd(q, 4), 3), t = rnd(q, 1) * c.n / RATE; c.ring(t, between(q, 3, 260, 900), between(q, 5, .004f, .010f), .5f * a); c.puff(t, between(q, 2, .004f, .016f), between(q, 6, 1500, 5000), 1, .8f * a, q, .02f); } }
+void thunder(Clip *c) {
+    u32 s = c.seed; float T = c.n / (float)RATE; Filter a = filter(0, 110, .8f), b = filter(0, 240, .7f), h = filter(1, 22, .7f); for (int i : 0..c.n) { float t = (float)i / RATE, e = 0; for (int k : 0..7) { u32 q = key(c.seed, 10 + (u32)k); float t0 = .5f * T * rnd(q, 1) * rnd(q, 2), d = t - t0; if (d > 0) e += between(q, 3, .3f, 1) * smooth(0, .12f, d) * expf(-d / between(q, 4, .5f, 1.5f)); } float x = hiss(&s); c.add(i, h.run(a.run(x) * 5 + b.run(x) * .8f * expf(-t)) * e * (1 - smooth(.8f * T, T, t))); }
+}
+int main() {
+    sound("wind/open", "wind over open ground", open_air, 11, true); sound("wind/leaves", "wind in a broadleaf crown", leaves, 9, true); sound("wind/needles", "wind in pines and spruces", needles, 10, true); sound("wind/grass", "wind in dry grass", grass, 7, true);
+    sound("rain/ground", "rain on a meadow", rain, 7, true); sound("rain/leaves", "rain dripping through leaves", rain_leaves, 8, true); sound("rain/thunder", "thunder behind the hills", thunder, 7, false, 3);
+}

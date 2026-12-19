@@ -1,0 +1,32 @@
+// street/bench: a public bench, wooden slats on cast-iron frames. You sit looking +x; the bench runs along z. From \prj\game's street/bench.
+#import "core/kit"
+struct Bench {
+    float length [[clamp(1.2, 3), comment("three people at 60 cm each")]];
+    float seat [[clamp(.38, .5), comment("45 cm: the height of a chair")]];
+    bool arms;
+};
+Bench def = {1.8, .45, false};
+void frame(Kit *k, float z, float seat) {                       // one cast frame: a curved front leg, a back leg that goes on up as the back's support
+    int s = k.seg(8, 4);
+    Ring a[] = {{vec3(.26, 0, z), .022}, {vec3(.22, .12, z), .018}, {vec3(.23, seat - .1f, z), .018}, {vec3(.20, seat - .03f, z), .02}, {vec3(0, seat - .05f, z), .02}, {vec3(-.19, seat - .04f, z), .02}};
+    Ring b[] = {{vec3(-.30, 0, z), .022}, {vec3(-.24, .15, z), .018}, {vec3(-.20, seat - .04f, z), .02}, {vec3(-.24, seat + .2f, z), .018}, {vec3(-.31, seat + .42f, z), .015}};
+    k.tube("metal/cast_iron", a, countof(a), s, cap: true); k.tube("metal/cast_iron", b, countof(b), s, cap: true);
+}
+void slat(Kit *k, vec3 c, vec3 across, float w, float t, float len, u32 q) {   // a plank along z, centred on c, `across` its width; each a little off, as planks are
+    vec3 n = vec3(0, 0, 1).cross(across).norm() * -1; if (n.y < 0 && fabsf(n.y) > .3f) n = n * -1;
+    c = c + n * (.002f * bell(q, 1)); vec3 h = across * (w / 2), l = vec3(0, 0, len / 2), u = n * t;
+    vec3 a = c - h - l, b = c - h + l, d = c + h + l, e = c + h - l;
+    k.quad("wood", a + u, b + u, d + u, e + u); k.quad("wood", b, a, e, d);
+    k.quad("wood", a, b, b + u, a + u); k.quad("wood", d, e, e + u, d + u); k.quad("wood", b, d, d + u, b + u); k.quad("wood", e, a, a + u, e + u);
+}
+void build(Kit *k, Bench *b) {
+    float L = b.length;
+    frame(k, L / 2 - .2f, b.seat); frame(k, .2f - L / 2, b.seat); if (L > 2.1f) frame(k, 0, b.seat);
+    int n = k.has(.5f) ? 6 : 2;
+    for (int i : 0..n) if (rnd(key(k.seed, 100 + (u32)i), 1) >= k.damage * .5f) slat(k, vec3(mixf(.23f, -.17f, (i + .5f) / n), b.seat - .025f, 0), vec3(-1, .06f, 0).norm(), .40f / n - .012f, .025f, L, key(k.seed, (u32)i));
+    int m = k.has(.5f) ? 4 : 1;
+    for (int i : 0..m) if (rnd(key(k.seed, 200 + (u32)i), 1) >= k.damage * .5f) { float t = (i + .5f) / m; slat(k, vec3(mixf(-.215f, -.30f, t), b.seat + mixf(.10f, .42f, t), 0), vec3(-.22f, 1, 0).norm(), .32f / m - .014f, .022f, L, key(k.seed, 40 + (u32)i)); }
+    if (b.arms) for (int i : 0..2) { float z = i ? L / 2 - .2f : .2f - L / 2; Ring a[] = {{vec3(-.25, b.seat + .22f, z), .014}, {vec3(.12, b.seat + .24f, z), .014}, {vec3(.22, b.seat + .2f, z), .014}, {vec3(.22, b.seat - .06f, z), .014}}; k.tube("metal/cast_iron", a, countof(a), k.seg(8, 4)); }
+    k.foot = L / 2;
+}
+int main() { recipe("street/bench", "slatted public bench", def, build); preset("arms", "{arms: true}"); preset("long", "{length: 2.7}"); }

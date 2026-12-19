@@ -1,0 +1,32 @@
+// vegetation/deadwood: what an old forest has and a park has not: a tree the wind has thrown, with the plate of its roots standing up and its broken branches; a dead trunk that still stands; branches on the ground.
+#import "core/kit"
+struct Throw { float length [[clamp(3, 25)]]; float r [[clamp(.1f, .8f)]]; }; Throw throw_def = {11, .27f};
+void limb(Kit *k, vec3 p, vec3 d, float len, float r, int depth, u32 q) {
+    enum { N = 4 }; Ring a[N + 1]; vec3 dir = d; for (int i : 0..=N) { a[i] = Ring(p, r * (1 - .7f * i / N), 0); if (i == N) break; p = p + dir * (len / N); dir = (dir + vec3(.22f * bell(q, 10 + (u32)i), .14f * bell(q, 20 + (u32)i) - .05f, .22f * bell(q, 30 + (u32)i))).norm(); if (p.y < .02f) { p.y = .02f; dir.y = fabsf(dir.y) * .3f; } }
+    k.tube("bark/dark", a, N + 1, k.seg(depth ? 7 : 12, 3)); if (!depth || !k.has(.3f)) return;
+    for (int i : 0..pick(q, 1, 2, 4)) { u32 s = key(q, 50 + (u32)i); int at = pick(s, 1, 1, N - 1); vec3 u = (a[at + 1].p - a[at].p).norm(), sd = u.side(), b = u.cross(sd); float an = 6.28f * rnd(s, 2); limb(k, a[at].p, (u * .7f + (sd * cosf(an) + b * sinf(an)) * .7f).norm(), len * between(s, 3, .30f, .55f), r * .45f, depth - 1, s); }
+}
+void build_throw(Kit *k, Throw *t) {                            // lies along x, its roots at the - end
+    float L = t.length * between(k.seed, 1, .85f, 1.1f), R = t.r; enum { N = 8 }; Ring p[N]; float x0 = -L / 2;
+    for (int i : 0..N) { float u = (float)i / (N - 1); p[i] = Ring(vec3(x0 + u * L, mixf(R * 2.1f, R * .55f, powf(u, .7f)) + .03f * bell(k.seed, 10 + (u32)i), .16f * bell(k.seed, 20 + (u32)i) * u), R * (1.25f - .85f * u), 0); }
+    k.tube("bark/dark", p, N, k.seg(20, 6), true);
+    // the root plate: a disc of soil and roots, stood on its edge
+    int seg = k.seg(26, 8); float W = R * 4.6f; vec3 c = p[0].p; u32 ma = k.vtx("soil", Vtx(c + vec3(-.42f * W, .05f, 0), vec3(-1, .1f, 0).norm(), vec2(0, 0), 0)), mb = k.vtx("soil", Vtx(c + vec3(.10f * W, 0, 0), vec3(1, .1f, 0).norm(), vec2(0, 0), 0)), la = 0, lb = 0;
+    for (int j : 0..=seg) { float a = 2 * PI * (float)(j % seg) / seg, rr = W * between(k.seed, 200 + (u32)(j % seg), .60f, 1.0f); vec3 o = vec3(-.10f * W + .10f * W * bell(k.seed, 300 + (u32)(j % seg)) * .4f, sinf(a) * rr, cosf(a) * rr); if (c.y + o.y < -.12f) o.y = -.12f - c.y;
+        u32 va = k.vtx("soil", Vtx(c + o, (vec3(-.6f, sinf(a), cosf(a))).norm(), vec2(cosf(a) * rr, sinf(a) * rr), 0)), vb = k.vtx("soil", Vtx(c + o, (vec3(.7f, sinf(a), cosf(a))).norm(), vec2(cosf(a) * rr, sinf(a) * rr), 0)); if (j) { k.tri("soil", ma, la, va); k.tri("soil", mb, vb, lb); } la = va; lb = vb; }
+    int roots = k.has(.3f) ? 13 : 5; for (int i : 0..roots) { u32 q = key(k.seed, 400 + (u32)i); float a = 2 * PI * ((float)i + .4f * rnd(q, 1)) / roots; vec3 d = vec3(-.35f + .5f * rnd(q, 2), sinf(a), cosf(a)).norm(); if (c.y + d.y * W < .1f && d.y < -.3f) continue; Ring b[4]; vec3 s = c + vec3(-.12f * W, 0, 0) + d * (W * .35f); for (int j : 0..4) { b[j] = Ring(s, R * .20f * (1 - .28f * j) * between(q, 5, .6f, 1.2f), 0); s = s + d * (W * between(q, 6, .20f, .34f)); d = (d + vec3(-.12f + .2f * bell(q, 10 + (u32)j) * .5f, .2f * bell(q, 20 + (u32)j) * .5f - .1f, .2f * bell(q, 30 + (u32)j) * .5f)).norm(); } k.tube("bark/dark", b, 4, k.seg(7, 3)); }
+    int limbs = k.has(.3f) ? 11 : 6; for (int i : 0..limbs) { u32 q = key(k.seed, 600 + (u32)i); float u = mixf(.42f, .97f, ((float)i + .5f * rnd(q, 1)) / limbs), an = between(q, 2, -.9f, 3.6f); int j = (int)(u * (N - 1)); if (j > N - 2) j = N - 2; vec3 at = p[j].p.mix(p[j + 1].p, u * (N - 1) - j); limb(k, at, vec3(.55f, sinf(an) * .9f, cosf(an) * .9f).norm(), L * between(q, 3, .10f, .24f), R * between(q, 4, .22f, .40f), 1, q); }
+    k.foot = L / 2;
+}
+struct Snag { float height [[clamp(1, 20)]]; float r [[clamp(.05f, 1)]]; }; Snag snag_def = {5.6f, .24f};
+void build_snag(Kit *k, Snag *s) {                              // broken off up there, its bark falling
+    float H = s.height * between(k.seed, 1, .8f, 1.2f), R = s.r; vec3 lean = vec3(.05f * bell(k.seed, 2), 1, .05f * bell(k.seed, 3)).norm(); int seg = k.seg(20, 6);
+    k.flare("bark/grey", R, lean, 5, .9f, key(k.seed, 5), k.has(.3f)); float y0 = flare_top(R) * .97f; enum { N = 6 }; Ring p[N]; for (int i : 0..N) { float t = (float)i / (N - 1); p[i] = Ring(lean * mixf(y0, H, t) + vec3(.03f * bell(k.seed, 30 + (u32)i), 0, .03f * bell(k.seed, 40 + (u32)i)) * t, R * (1 - .45f * t), 0); }
+    k.tube("bark/grey", p, N, seg); vec3 top = p[N - 1].p; float r = p[N - 1].r;      // splinters
+    for (int i : 0..k.seg(14, 5)) { u32 q = key(k.seed, 60 + (u32)i); float a = 2.4f * i; vec3 o = vec3(cosf(a), 0, sinf(a)) * (r * between(q, 1, .3f, .95f)); Ring b[2] = {Ring(top + o - vec3(0, .15f, 0), r * .26f, 0), Ring(top + o * .9f + vec3(0, between(q, 2, .08f, .75f), 0), r * .03f, 0)}; k.tube("wood/rotten", b, 2, 4); }
+    for (int i : 0..pick(k.seed, 7, 4, 7)) { u32 q = key(k.seed, 90 + (u32)i); float t = between(q, 1, .35f, .95f), a = 2.4f * i + rnd(q, 2); int j = (int)(t * (N - 1)); if (j > N - 2) j = N - 2; limb(k, p[j].p.mix(p[j + 1].p, t * (N - 1) - j), vec3(cosf(a), between(q, 3, -.1f, .5f), sinf(a)).norm(), between(q, 4, .3f, 1.5f), R * between(q, 5, .14f, .28f), 1, q); }
+    k.foot = R * 1.6f;
+}
+struct Branches { int count [[clamp(1, 12)]]; float length [[clamp(.3f, 4)]]; }; Branches br_def = {3, 1.7f};
+void build_br(Kit *k, Branches *b) { for (int i : 0..b.count) { u32 q = key(k.seed, 10 + (u32)i); float a = 6.28f * rnd(q, 1), y = 6.28f * rnd(q, 2), d = .7f * rnd(q, 3); limb(k, vec3(cosf(a) * d - cosf(y) * b.length * .4f, .03f, sinf(a) * d - sinf(y) * b.length * .4f), vec3(cosf(y), .10f, sinf(y)).norm(), b.length * between(q, 4, .6f, 1.2f), .030f * between(q, 5, .7f, 1.4f), 1, q); } k.foot = b.length * .6f; }
+int main() { recipe("vegetation/windthrow", "a tree the wind has thrown", throw_def, build_throw); recipe("vegetation/snag", "a dead trunk that still stands", snag_def, build_snag); recipe("vegetation/branches", "dead branches on the ground", br_def, build_br); }

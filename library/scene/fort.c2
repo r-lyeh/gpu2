@@ -1,0 +1,10 @@
+// scene/fort: the pieces of a castle side by side, to look at them:   c2 -Ilibrary library/scene/fort.c2 assets/fort.glb
+#import "core/kit"
+#import "core/glb"
+#import "castle/fort"
+int main(int argc, char **argv) {
+    Scene s = {}; Kit g = {}; g.detail = 1; g.quad("soil", vec3(-50, 0, 34), vec3(50, 0, 34), vec3(50, 0, -34), vec3(-50, 0, -34)); s.kit(g, vec3(0, 0, 0)); float d = argc > 2 ? (float)atof(argv[2]) : .6f;
+    s.place("castle/gate#1", -22, 14, yaw: 0, detail: d); s.place("castle/rampart#1", -11, 14, yaw: 0, detail: d); s.place("castle/tower#1", -3.5f, 13.5f, yaw: 0, detail: d); s.place("castle/tower:roofed#2", -33, 13.5f, yaw: 0, detail: d); s.place("castle/donjon#1", -20, -12, yaw: 0, detail: d);
+    s.place("castle/hall#1", 2, -10, yaw: 0, detail: d); s.place("castle/timber#1", 9, 13, yaw: 0, detail: d); s.place("castle/timber:tall#2", 18, 12, yaw: 0, detail: d); s.place("castle/timber:long#3", 28, 12, yaw: 0, detail: d); s.place("castle/lighthouse#1", 22, -14, yaw: 0, detail: d); s.place("castle/watch#1", 34, -8, yaw: 0, detail: d); s.place("farm/keep#1", 40, 8, yaw: 0, detail: d);
+    return s.save(argc > 1 ? argv[1] : "assets/fort.glb") ? 0 : 1;
+}

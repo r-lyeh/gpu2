@@ -1,0 +1,20 @@
+// street/tree_pit: a street tree's square in the sidewalk: soil under a cast-iron grate, radial bars round the trunk. From \prj\game's street/tree_pit; the tree itself is placed on it by the scene.
+#import "core/kit"
+struct Pit { float size [[clamp(1, 3), comment("1.5 m: a tree grate in a sidewalk")]]; bool grate; };
+Pit def = {1.5, true};
+void build(Kit *k, Pit *p) {
+    float h = p.size / 2;
+    k.quad("soil", vec3(-h, .004, h), vec3(h, .004, h), vec3(h, .004, -h), vec3(-h, .004, -h));
+    if (p.grate) {
+        for (int i : 0..4) { float a = i * PI / 2; k.box("metal/cast_iron", cosf(a) * (h - .035f), sinf(a) * (h - .035f), i & 1 ? p.size : .07f, i & 1 ? .07f : p.size, .022f); }
+        int n = k.seg(32, 12);
+        for (int i : 0..n) {
+            float a = 2 * PI * i / n, c = cosf(a), s = sinf(a), r1 = (h - .05f) / fmaxf(fabsf(c), fabsf(s)), r0 = .28f;
+            k.box("metal/cast_iron", c * (r0 + r1) / 2, s * (r0 + r1) / 2, r1 - r0, .022f, .016f, yaw: -a);
+        }
+        vec2 ring[] = {{.27, .018}, {.31, .018}, {.31, .018}, {.31, 0}}; k.lathe("metal/cast_iron", ring, 4, 0, 0, 0, k.seg(28, 10));
+        vec2 mid[] = {{.50, .018}, {.53, .018}}; k.lathe("metal/cast_iron", mid, 2, 0, 0, 0, k.seg(28, 10));
+    }
+    k.foot = h;
+}
+int main() { recipe("street/tree_pit", "tree grate", def, build); preset("open", "{grate: false}"); }

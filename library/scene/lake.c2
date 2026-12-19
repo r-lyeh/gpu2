@@ -1,0 +1,9 @@
+// scene/lake: the things by the water, side by side, to look at them:   c2 -Ilibrary library/scene/lake.c2 assets/lake.glb
+#import "core/kit"
+#import "core/glb"
+#import "farm/shore"
+int main(int argc, char **argv) {
+    Scene s = {}; Kit g = {}; g.detail = 1; g.quad("soil", vec3(-14, 0, 8), vec3(14, 0, 8), vec3(14, 0, -8), vec3(-14, 0, -8)); s.kit(g, vec3(0, 0, 0));
+    s.place("farm/jetty#1", -8, 0, yaw: 0, detail: .6f); s.place("farm/boat#1", -4, 4, yaw: .5f, detail: .6f); s.place("farm/boat#2", 2, 5, yaw: 2.2f, detail: .6f); s.place("farm/nets#1", 9, 4, yaw: .2f, detail: .6f);
+    return s.save(argc > 1 ? argv[1] : "assets/lake.glb") ? 0 : 1;
+}

@@ -1,0 +1,97 @@
+// vegetation/floor: what lies and grows on the floor of the woods, and by the water: fallen trunks, stumps, dead leaves, twigs with cones, mushrooms, foxgloves, reeds, water lilies.
+// Everything is a few triangles: it is seen from some metres at most (src/flora.c says where each belongs).
+#import "core/kit"
+struct Log { float length [[clamp(1, 12)]]; float r [[clamp(.05f, .8f)]]; }; Log log_def = {5.2f, .21f};
+void build_log(Kit *k, Log *l) {                                // lies along x, half sunk; a few broken branches
+    float L = l.length * between(k.seed, 1, .8f, 1.2f), R = l.r * between(k.seed, 2, .8f, 1.25f); int seg = k.seg(18, 5);
+    Ring path[7]; for (int i : 0..7) { float t = (float)i / 6; path[i] = Ring(vec3((t - .5f) * L, R * .62f + .05f * bell(k.seed, 10 + (u32)i) * R, .10f * bell(k.seed, 20 + (u32)i)), R * (1.12f - .42f * t) * (i == 0 || i == 6 ? .82f : 1), 0); }
+    k.tube("bark/dark", path, 7, seg);
+    for (int e : 0..2) {                                        // the broken ends: pale wood
+        vec3 c = path[e ? 6 : 0].p, x = vec3(e ? 1.f : -1.f, 0, 0); float r = path[e ? 6 : 0].r; u32 m = k.vtx("wood/rotten", Vtx(c + x * (.10f * R), x, vec2(.5f, .5f), 0)), last = 0, first = 0;
+        for (int i : 0..=seg) { float a = 6.28318f * i / seg; u32 v = k.vtx("wood/rotten", Vtx(c + vec3(0, cosf(a) * r, sinf(a) * r), x, vec2(.5f + .5f * cosf(a), .5f + .5f * sinf(a)), 0)); if (i) k.tri("wood/rotten", m, last, v); else first = v; last = v; } (void)first;
+    }
+    for (int i : 0..pick(k.seed, 3, 2, 4)) {
+        u32 q = key(k.seed, 40 + (u32)i); float t = between(q, 1, .15f, .85f), a = between(q, 2, -1.1f, 1.1f), n = between(q, 3, .25f, .9f), r = R * between(q, 4, .16f, .30f); vec3 p = vec3((t - .5f) * L, R * .9f, 0), d = vec3(.5f, cosf(a), sinf(a)).norm();
+        Ring b[3] = {Ring(p, r, 0), Ring(p + d * (n * .5f), r * .8f, 0), Ring(p + d * n + vec3(.05f, -.04f, 0), r * .4f, 0)}; k.tube("bark/dark", b, 3, k.seg(8, 3));
+    }
+    k.foot = L * .5f;
+}
+struct Stump { float height [[clamp(.1f, 2)]]; float r [[clamp(.05f, 1)]]; }; Stump stump_def = {.42f, .24f};
+void build_stump(Kit *k, Stump *s) {
+    float H = s.height * between(k.seed, 1, .7f, 1.4f), R = s.r * between(k.seed, 2, .8f, 1.3f); int seg = k.seg(20, 6);
+    Ring p[4] = {Ring(vec3(0, -.08f, 0), R * 1.75f, 0), Ring(vec3(0, .07f, 0), R * 1.25f, 0), Ring(vec3(0, H * .6f, 0), R, 0), Ring(vec3(.01f, H, .01f), R * .97f, 0)}; k.tube("bark/dark", p, 4, seg);
+    u32 m = k.vtx("wood/rotten", Vtx(vec3(0, H + .01f, 0), vec3(0, 1, 0), vec2(.5f, .5f), 0)), last = 0;
+    for (int i : 0..=seg) { float a = 6.28318f * i / seg, j = H + .05f * bell(k.seed, 50 + (u32)(i % seg)) * R * 4 * .4f; u32 v = k.vtx("wood/rotten", Vtx(vec3(cosf(a) * R * .97f, j, sinf(a) * R * .97f), vec3(0, 1, 0), vec2(.5f + .5f * cosf(a), .5f + .5f * sinf(a)), 0)); if (i) k.tri("wood/rotten", m, v, last); last = v; }
+    k.foot = R;
+}
+struct Litter { int leaves [[clamp(1, 200)]]; float r [[clamp(.1f, 4)]]; int twigs [[clamp(0, 30)]]; int cones [[clamp(0, 30)]]; }; Litter litter_def = {150, 1.55f, 5, 0};
+void build_litter(Kit *k, Litter *l) {
+    const char *mats[4] = {"litter/tan", "litter/brown", "litter/dark", "litter/gold"}; int n = k.detail < .2f ? l.leaves / 3 : l.leaves; float grow = k.detail < .2f ? 1.6f : 1;
+    for (int i : 0..n) {                                        // each a leaf on its back or its face, a corner or two in the air
+        u32 q = key(k.seed, 10 + (u32)i); float a = rnd(q, 1) * 6.28318f, d = sqrtf(rnd(q, 2)) * l.r * (.6f + .4f * rnd(q, 12)), y = rnd(q, 3) * 6.28318f, s = between(q, 4, .040f, .075f) * grow, tilt = .45f * bell(q, 5) * .5f, cup = between(q, 6, 0, .025f);
+        vec3 c = vec3(cosf(a) * d, .012f + .020f * rnd(q, 7), sinf(a) * d), u = vec3(cosf(y), tilt * .5f, sinf(y)).norm(), v = vec3(-sinf(y), .3f * bell(q, 8) * .5f, cosf(y)).norm(), nn = v.cross(u).norm(); if (nn.y < 0) nn = nn * -1;
+        const char *m = mats[pick(q, 9, 0, 3)]; float tx = .5f * (float)pick(q, 10, 0, 1), ty = .5f * (float)pick(q, 11, 0, 1);
+        u32 o = k.vtx(m, Vtx(c - u * s - v * s + vec3(0, cup, 0), nn, vec2(tx, ty + .5f), 0)); k.vtx(m, Vtx(c + u * s - v * s, nn, vec2(tx + .5f, ty + .5f), 0)); k.vtx(m, Vtx(c + u * s + v * s + vec3(0, cup, 0), nn, vec2(tx + .5f, ty), 0)); k.vtx(m, Vtx(c - u * s + v * s, nn, vec2(tx, ty), 0));
+        k.tri(m, o, o + 1, o + 2); k.tri(m, o, o + 2, o + 3);
+    }
+    if (k.detail >= .2f) {
+        for (int i : 0..l.twigs) { u32 q = key(k.seed, 500 + (u32)i); float a = rnd(q, 1) * 6.28318f, d = rnd(q, 2) * l.r, y = rnd(q, 3) * 6.28318f, n = between(q, 4, .15f, .55f), r = between(q, 5, .004f, .010f); vec3 c = vec3(cosf(a) * d, .015f, sinf(a) * d), u = vec3(cosf(y), .06f, sinf(y));
+            Ring b[3] = {Ring(c - u * (n * .5f), r, 0), Ring(c + vec3(.02f, .015f, .02f), r * .9f, 0), Ring(c + u * (n * .5f), r * .5f, 0)}; k.tube("bark/dark", b, 3, 3); }
+        for (int i : 0..l.cones) { u32 q = key(k.seed, 700 + (u32)i); float a = rnd(q, 1) * 6.28318f, d = sqrtf(rnd(q, 2)) * l.r, y = rnd(q, 3) * 6.28318f, n = between(q, 4, .05f, .11f); vec3 c = vec3(cosf(a) * d, .018f, sinf(a) * d), u = vec3(cosf(y), .05f, sinf(y));
+            Ring b[4] = {Ring(c - u * (n * .5f), .006f, 0), Ring(c - u * (n * .2f), .018f, 0), Ring(c + u * (n * .15f), .015f, 0), Ring(c + u * (n * .5f), .003f, 0)}; k.tube("litter/dark", b, 4, 5); }
+    }
+    k.foot = l.r;
+}
+struct Mushrooms { int count [[clamp(1, 30)]]; float size [[clamp(.02f, .5f)]]; char cap[24]; float cone [[clamp(0, 1), comment("0 flat .. 1 a bell")]]; }; Mushrooms mush_def = {6, .085f, "cap/brown", .5f};
+void build_mush(Kit *k, Mushrooms *m) {
+    int seg = k.seg(16, 5);
+    for (int i : 0..m.count) {
+        u32 q = key(k.seed, 10 + (u32)i); float a = rnd(q, 1) * 6.28318f, d = i ? .06f + .34f * rnd(q, 2) : 0, s = m.size * between(q, 3, .45f, 1.15f), H = s * between(q, 4, 1.2f, 1.9f); vec3 p = vec3(cosf(a) * d, -.01f, sinf(a) * d), up = vec3(.12f * bell(q, 5) * .5f, 1, .12f * bell(q, 6) * .5f).norm(), top = p + up * H;
+        Ring st[3] = {Ring(p, s * .20f, 0), Ring(p + up * (H * .5f), s * .13f, 0), Ring(top, s * .12f, 0)}; k.tube("stalk", st, 3, seg < 6 ? 4 : 6);
+        float open = between(q, 7, .75f, 1), hc = s * mixf(.35f, .75f, m.cone); u32 prev = 0; int rows = k.detail < .2f ? 2 : 4;
+        for (int r : 0..=rows) { float t = (float)r / (float)rows, rr = s * open * sinf(t * PI * .5f), y = hc * cosf(t * PI * .5f) - (r == rows ? s * .06f : 0); u32 row = 0;
+            for (int j : 0..=seg) { float b = 6.28318f * j / seg; vec3 n = (vec3(cosf(b), 0, sinf(b)) * (rr / s + .05f) + vec3(0, .35f + y / s, 0)).norm(); u32 v = k.vtx(m.cap, Vtx(top + vec3(cosf(b) * rr, y - hc * .25f, sinf(b) * rr), n, vec2(t, (float)j / seg), 0)); if (!j) row = v; if (r && j) { u32 A = prev + (u32)j - 1, B = v - 1; k.tri(m.cap, A, A + 1, v); k.tri(m.cap, A, v, B); } }
+            prev = row; }
+        if (!strcmp(m.cap, "cap/red") && k.detail >= .2f) for (int j : 0..9) {      // the white flecks
+            u32 w = key(q, 90 + (u32)j); float b = rnd(w, 1) * 6.28318f, t = between(w, 2, .1f, .85f), rr = s * open * sinf(t * PI * .5f), y = hc * cosf(t * PI * .5f), e = s * between(w, 3, .06f, .12f); vec3 n = (vec3(cosf(b), 0, sinf(b)) * (rr / s + .05f) + vec3(0, .35f + y / s, 0)).norm(), c = top + vec3(cosf(b) * rr, y - hc * .25f, sinf(b) * rr) + n * .003f, u = n.side() * e, v = n.cross(n.side()) * e;
+            u32 o = k.vtx("stalk", Vtx(c - u, n, vec2(0, 0), 0)); k.vtx("stalk", Vtx(c + v, n, vec2(1, 0), 0)); k.vtx("stalk", Vtx(c + u, n, vec2(1, 1), 0)); k.vtx("stalk", Vtx(c - v, n, vec2(0, 1), 0)); k.tri("stalk", o, o + 1, o + 2); k.tri("stalk", o, o + 2, o + 3);
+        }
+    }
+    k.foot = .3f;
+}
+void blade(Kit *k, const char *mat, vec3 p, float yaw, float len, float w, float lean, int segs) {      // a long leaf that bends over
+    vec3 out = vec3(cosf(yaw), 0, sinf(yaw)), side = vec3(-sinf(yaw), 0, cosf(yaw)); u32 last = 0; float e = 1.5f - lean * .15f;
+    for (int s : 0..=segs) { float t = (float)s / segs, hw = w * .5f * (s == segs ? .08f : 1 - .5f * t * t); vec3 nn = (out * -.5f + vec3(0, .55f, 0)).norm();
+        u32 v = k.vtx(mat, Vtx(p - side * hw, (nn - side * .4f).norm(), vec2(0, 1 - t), t)); k.vtx(mat, Vtx(p + side * hw, (nn + side * .4f).norm(), vec2(1, 1 - t), t)); if (s) { k.tri(mat, last, last + 1, v + 1); k.tri(mat, last, v + 1, v); } last = v;
+        e -= lean * (.25f + t) * .9f / segs; p = p + (out * cosf(e) + vec3(0, sinf(e), 0)) * (len / segs); }
+}
+struct Reeds { float height [[clamp(.3f, 4)]]; int stems [[clamp(1, 60)]]; float r [[clamp(.05f, 2)]]; }; Reeds reed_def = {1.75f, 16, .42f};
+void build_reeds(Kit *k, Reeds *r) {
+    int n = k.detail < .2f ? r.stems / 2 : r.stems;
+    for (int i : 0..n) { u32 q = key(k.seed, 10 + (u32)i); float a = rnd(q, 1) * 6.28318f, d = sqrtf(rnd(q, 2)) * r.r, H = r.height * between(q, 3, .6f, 1.1f); vec3 p = vec3(cosf(a) * d, -.35f, sinf(a) * d); blade(k, "reed", p, rnd(q, 4) * 6.28318f, H + .35f, k.detail < .2f ? .055f : .032f, between(q, 5, .15f, .9f), k.detail < .2f ? 2 : 3);
+        if (rnd(q, 6) < .28f) { vec3 t = p + vec3(.05f * bell(q, 7), H * .96f + .35f, .05f * bell(q, 8)); Ring c[3] = {Ring(vec3(p.x, p.y, p.z), .006f, 0), Ring(t - vec3(0, .02f, 0), .005f, .6f), Ring(t + vec3(0, .20f, 0), .004f, .7f)}; k.tube("reed", c, 3, 3); Ring h[4] = {Ring(t, .008f, .6f), Ring(t + vec3(0, .02f, 0), .018f, .62f), Ring(t + vec3(0, .13f, 0), .018f, .66f), Ring(t + vec3(0, .15f, 0), .005f, .7f)}; k.tube("reed/head", h, 4, k.detail < .2f ? 3 : 5); } }
+    k.foot = r.r;
+}
+struct Lilies { int pads [[clamp(1, 40)]]; float r [[clamp(.1f, 4)]]; int flowers [[clamp(0, 9)]]; }; Lilies lily_def = {15, 1.15f, 2};
+void build_lilies(Kit *k, Lilies *l) {                          // y = 0 is the water
+    int seg = k.detail < .2f ? 6 : 10;
+    for (int i : 0..l.pads) { u32 q = key(k.seed, 10 + (u32)i); float a = 2.39996f * i + .5f * bell(q, 1), d = l.r * sqrtf(((float)i + .5f) / l.pads) * between(q, 2, .9f, 1.1f), s = between(q, 3, .09f, .17f), y = rnd(q, 4) * 6.28318f; vec3 c = vec3(cosf(a) * d, .012f + .008f * rnd(q, 5), sinf(a) * d); u32 m = k.vtx("lily", Vtx(c, vec3(0, 1, 0), vec2(.5f, .5f), 0)), last = 0;
+        for (int j : 0..=seg) { float b = y + .22f + (6.28318f - .44f) * j / seg, up = .015f * fmaxf(bell(q, 20 + (u32)j) * .4f, 0); u32 v = k.vtx("lily", Vtx(c + vec3(cosf(b) * s, up, sinf(b) * s), vec3(cosf(b) * .12f, 1, sinf(b) * .12f).norm(), vec2(.5f + .5f * cosf(b), .5f + .5f * sinf(b)), 0)); if (j) k.tri("lily", m, v, last); last = v; } }
+    for (int i : 0..l.flowers) { u32 q = key(k.seed, 300 + (u32)i); float a = rnd(q, 1) * 6.28318f, d = l.r * .7f * rnd(q, 2); vec3 c = vec3(cosf(a) * d, .03f, sinf(a) * d);
+        for (int ring : 0..2) for (int j : 0..8) { float b = 6.28318f * ((float)j + .5f * ring) / 8, e = ring ? 1.05f : .5f, n = ring ? .055f : .075f; vec3 o = vec3(cosf(b), 0, sinf(b)), s = vec3(-sinf(b), 0, cosf(b)), t = c + (o * cosf(e) + vec3(0, sinf(e), 0)) * n, h = c + (o * cosf(e) + vec3(0, sinf(e), 0)) * (n * .55f), nn = (vec3(0, 1, 0) - o * .3f).norm();
+            u32 v = k.vtx("petal/white", Vtx(c, nn, vec2(.5f, 1), 0)); k.vtx("petal/white", Vtx(h - s * .016f, nn, vec2(0, .5f), 0)); k.vtx("petal/white", Vtx(t, nn, vec2(.5f, 0), 0)); k.vtx("petal/white", Vtx(h + s * .016f, nn, vec2(1, .5f), 0)); k.tri("petal/white", v, v + 1, v + 2); k.tri("petal/white", v, v + 2, v + 3); } }
+    k.foot = l.r;
+}
+struct Foxglove { float height [[clamp(.2f, 3)]]; int spikes [[clamp(1, 9)]]; }; Foxglove fox_def = {1.05f, 3};
+void build_fox(Kit *k, Foxglove *f) {
+    for (int i : 0..f.spikes) { u32 q = key(k.seed, 10 + (u32)i); float H = f.height * between(q, 1, .65f, 1.1f), a = rnd(q, 2) * 6.28318f, d = i ? .22f : 0; vec3 p = vec3(cosf(a) * d, 0, sinf(a) * d), up = vec3(.05f * bell(q, 3), 1, .05f * bell(q, 4)).norm();
+        for (int c : 0..2) { float y = a + c * 1.57f; vec3 s = vec3(cosf(y), 0, sinf(y)) * (H * .10f), n = vec3(-sinf(y), .4f, cosf(y)).norm(); u32 v = k.vtx("foxglove", Vtx(p - s, n, vec2(0, 1), 0)); k.vtx("foxglove", Vtx(p + s, n, vec2(1, 1), 0)); k.vtx("foxglove", Vtx(p + up * H + s, n, vec2(1, 0), .8f)); k.vtx("foxglove", Vtx(p + up * H - s, n, vec2(0, 0), .8f)); k.tri("foxglove", v, v + 1, v + 2); k.tri("foxglove", v, v + 2, v + 3); }
+        for (int j : 0..(k.detail < .2f ? 3 : 7)) blade(k, "leaf/foxglove", p, 2.39996f * j + a, .30f, .10f, 1.5f, 2); }
+    k.foot = .3f;
+}
+int main() {
+    recipe("vegetation/log", "a fallen trunk", log_def, build_log); recipe("vegetation/stump", "a stump", stump_def, build_stump);
+    recipe("vegetation/litter", "dead leaves and twigs on the ground", litter_def, build_litter); preset("needles", "{leaves: 60, twigs: 8, cones: 7}");
+    recipe("vegetation/mushrooms", "a group of mushrooms", mush_def, build_mush); preset("agaric", "{cap: 'cap/red', size: .11, count: 4, cone: .2}");
+    recipe("vegetation/reeds", "reeds", reed_def, build_reeds); recipe("vegetation/lilies", "water lilies; the water is at y = 0", lily_def, build_lilies); recipe("vegetation/foxglove", "foxgloves", fox_def, build_fox);
+}

@@ -1,0 +1,24 @@
+// vegetation/fern: a crown of arching fronds from one root: the undergrowth of the woods. Each frond is a strip of two or three quads that rises, arches and hangs at its tip.
+#import "core/kit"
+struct Fern { float height [[clamp(.1f, 2)]]; int fronds [[clamp(3, 16)]]; };
+Fern def = {.48f, 11};
+void build(Kit *k, Fern *f) {
+    float H = f.height * between(k.seed, 1, .85f, 1.15f);
+    int n = k.detail < .2f ? (f.fronds + 1) / 2 : f.fronds, segs = k.detail < .2f ? 2 : 3;
+    for (int i : 0..n) {
+        u32 q = key(k.seed, 10 + (u32)i);
+        float a = 6.28318f * ((float)i + .4f * bell(q, 1) * .4f) / (float)n, L = H * between(q, 2, .95f, 1.45f), w = H * between(q, 3, .34f, .46f) * (k.detail < .2f ? 1.4f : 1), rise = between(q, 4, 1.0f, 1.35f);
+        vec3 out = vec3(cosf(a), 0, sinf(a)), side = vec3(-sinf(a), 0, cosf(a)), p = vec3(0, 0, 0);
+        u32 last = 0;
+        for (int s : 0..=segs) {
+            float t = (float)s / (float)segs, e = rise - t * 1.75f;                      // (the angle it goes on at: up at first, level, then down)
+            vec3 d = (out * cosf(e) + vec3(0, sinf(e), 0)).norm(), nn = (vec3(0, 1, 0) * .8f + out * (-.35f + .8f * t) + vec3(0, .1f, 0)).norm();
+            float hw = w * .5f;
+            u32 v = k.vtx("needle/fern", Vtx(p - side * hw, (nn - side * .25f).norm(), vec2(0, 1 - t), t * t)); k.vtx("needle/fern", Vtx(p + side * hw, (nn + side * .25f).norm(), vec2(1, 1 - t), t * t));
+            if (s) { k.tri("needle/fern", last, last + 1, v + 1); k.tri("needle/fern", last, v + 1, v); }
+            last = v; p = p + d * (L / segs);
+        }
+    }
+    k.foot = .1f;
+}
+int main() { recipe("vegetation/fern", "a fern: a crown of arching fronds", def, build); preset("tall", "{height: .68, fronds: 13}"); }

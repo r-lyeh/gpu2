@@ -1,0 +1,14 @@
+.build/*
+*.exe
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.o
+!3rd/SDL3/**/SDL3.lib
+/gpu2
+/test_gpu2
+/test_scal.tmp
+/SDL3.dll
+/out/

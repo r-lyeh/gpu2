@@ -1,0 +1,44 @@
+// runtime/tlsf.c2: tlsf_allocator(pool, size), a general-purpose allocator in a fixed pool: malloc and free
+// in O(1) (Two-Level Segregated Fit), any alignment, little fragmentation.  It is zloc
+// (github.com/peterigz/zloc, 3rd/zloc.h, public domain) behind the one allocator signature (runtime/heap.c2).
+// Not part of #import "runtime" (a hello world doesn't read zloc): #import "runtime/tlsf" for it.
+//
+//   static char pool[16 << 20];
+//   allocator phys = tlsf_allocator(pool, sizeof pool, "physics");
+//   allocator_push(phys); ... allocator_pop();           // or [[allocator(phys)]] on a container
+//   tlsf_add_pool(phys, more, sizeof more);              // more memory for it, later
+//
+// A pool needs zloc's own bookkeeping too (zloc_AllocatorSize(), about 3 KB): what it hands out is a
+// little less than size.
+
+// zloc has these for gcc, clang and MSVC on x86 only; C² is none of them (and runs on ARM too)
+static int zloc__scan_reverse(size_t m) { int i = -1; while (m) { m >>= 1; i++; } return i; }
+static int zloc__scan_forward(size_t m) { if (!m) return -1; int i = 0; while (!(m & 1)) { m >>= 1; i++; } return i; }
+#define ZLOC_API [[export]]                       // (its functions: public, as in C)
+#define ZLOC_IMPLEMENTATION
+#include "zloc.h"
+
+typedef struct { zloc_allocator *z; } tlsf_state;
+static void *tlsf_fn(void *ud, void *p, size_t n, size_t opts) {
+    tlsf_state *t = ud;
+    if (!n) { zloc_Free(t->z, p); return NULL; }
+    size_t al = opts & ~((size_t)0xFF << 56);
+    return al > 16 ? zloc_AllocateAligned(t->z, n, al) : zloc_Allocate(t->z, n);
+}
+// size bytes from pool (zloc's bookkeeping in it too); NULL when it is too small or no slot is left
+[[export]] allocator tlsf_allocator(void *pool, size_t size, const char *name = "tlsf") {
+    if (!pool || size < zloc_AllocatorSize() + 1024) return NULL;
+    zloc_allocator *z = zloc_InitialiseAllocatorWithPool(pool, size);
+    if (!z) return NULL;
+    tlsf_state *t = __c2_libc_calloc(1, sizeof *t);
+    if (!t) return NULL;
+    t->z = z;
+    allocator a = allocator_new(tlsf_fn, t, name);
+    if (!a) __c2_libc_free(t);
+    return a;
+}
+// more memory for a tlsf_allocator: true when it was added
+[[export]] bool tlsf_add_pool(allocator a, void *memory, size_t size) {
+    tlsf_state *t = a ? a(NULL, ALLOC_CONTEXT) : NULL;
+    return t && memory && zloc_AddPool(t->z, memory, size) != NULL;
+}
